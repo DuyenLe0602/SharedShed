@@ -3,7 +3,7 @@ import CustomInput from "@/components/CustomInput";
 import Logo from "@/components/Logo";
 import { COLORS } from "@/constants/colors";
 import { auth } from "@/lib/firebase";
-import { Link } from "expo-router";
+import { Link, router } from "expo-router";
 import { createUserWithEmailAndPassword } from "firebase/auth";
 import { useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
@@ -40,6 +40,7 @@ export default function SignUpScreen() {
 
       console.log("User created:", userCredential.user);
       Alert.alert("Success", "Account created successfully!");
+      router.replace("/(tabs)/home");
     } catch (error) {
       console.log("Sign up error:", error);
       Alert.alert(
