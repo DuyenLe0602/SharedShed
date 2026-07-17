@@ -1,13 +1,14 @@
 # Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
 
 # dependencies
-node_modules/
+**/node_modules/
 
 # Expo
-.expo/
-dist/
-web-build/
-expo-env.d.ts
+**/.expo/
+**/.expo-shared/
+**/dist/
+**/web-build/
+**/expo-env.d.ts
 
 # Native
 .kotlin/
@@ -25,13 +26,21 @@ expo-env.d.ts
 npm-debug.*
 yarn-debug.*
 yarn-error.*
+*.log
 
 # macOS
 .DS_Store
 *.pem
 
+# Windows
+Thumbs.db
+Desktop.ini
+
 # local env files
+**/.env
+**/.env.*
 .env*.local
+!**/.env.example
 
 # typescript
 *.tsbuildinfo
@@ -41,3 +50,19 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Python and Raspberry Pi
+**/__pycache__/
+**/*.py[cod]
+**/.venv/
+**/venv/
+**/.pytest_cache/
+**/.mypy_cache/
+
+# Firebase Credentials
+**/*firebase-adminsdk*.json
+**/service-account*.json
+
+#backend
+**/coverage/
+**/.cache/

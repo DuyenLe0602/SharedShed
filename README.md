@@ -1,3 +1,25 @@
+## Repository structure
+
+- `frontend/` — Expo and React Native application
+- `backend/` — API, Firebase server integration, and PostgreSQL
+- `locker/` — Raspberry Pi code and physical locker design
+- `docs/` — project-wide documentation
+
+## Running the frontend
+
+cd frontend
+npm install
+npx expo start
+
+This prevents developers from running `npm install` in the wrong directory.
+
+---
+
+
+
+
+
+## EXPO BOILERPLATE
 # Welcome to your Expo app 👋
 
 This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
