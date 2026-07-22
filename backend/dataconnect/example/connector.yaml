@@ -1,9 +1,9 @@
 connectorId: example
 generate:
   javascriptSdk:
-    - outputDir: ..\..\frontend\src\dataconnect-generated
+    - outputDir: ../../../frontend/src/dataconnect-generated
       package: "@dataconnect/generated"
-      packageJsonDir: ..\..\frontend
+      packageJsonDir: ../../../frontend
       react: true
       angular: false
       clientCache: {}
