@@ -1,0 +1,64 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedInAs(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function validUsername(username) {
+      return username is string
+        && username.size() >= 3
+        && username.size() <= 20
+        && username.matches('^[a-z0-9._]+$');
+    }
+
+    function usernameReservedByUser(username, uid) {
+      return getAfter(/databases/$(database)/documents/usernames/$(username)).data.uid == uid;
+    }
+
+    function validEditableProfile(data) {
+      return data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 50
+        && data.bio is string
+        && data.bio.size() <= 300
+        && data.location is string
+        && data.location.size() <= 80
+        && data.onboardingCompleted is bool
+        && (data.username == null || validUsername(data.username))
+        && (!data.onboardingCompleted || validUsername(data.username));
+    }
+
+    match /users/{uid} {
+      allow read: if request.auth != null;
+      allow create: if signedInAs(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.keys().hasOnly(['uid', 'displayName', 'username', 'bio', 'location', 'photoURL', 'rating', 'activeListingCount', 'onboardingCompleted', 'createdAt', 'updatedAt'])
+        && validEditableProfile(request.resource.data)
+        && request.resource.data.rating == null
+        && request.resource.data.activeListingCount == 0
+        && request.resource.data.createdAt is timestamp
+        && (request.resource.data.username == null || usernameReservedByUser(request.resource.data.username, uid));
+      allow update: if signedInAs(uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['displayName', 'username', 'bio', 'location', 'photoURL', 'onboardingCompleted', 'updatedAt'])
+        && validEditableProfile(request.resource.data)
+        && (request.resource.data.username == null || usernameReservedByUser(request.resource.data.username, uid))
+        && (resource.data.username == null
+          || request.resource.data.username == resource.data.username
+          || !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username)));
+      allow delete: if false;
+    }
+
+    match /usernames/{username} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if signedInAs(request.resource.data.uid)
+        && validUsername(username)
+        && request.resource.data.keys().hasOnly(['uid', 'updatedAt'])
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == username;
+      allow delete: if signedInAs(resource.data.uid)
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username != username;
+    }
+  }
+}
