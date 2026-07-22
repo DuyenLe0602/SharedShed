@@ -9,6 +9,9 @@ export const COLORS = {
 
   inputBackground: "#1A1A1A",
   inputBorder: "#333333",
+  cardBackground: "#151515",
+  mutedBackground: "#242424",
+  divider: "#2B2B2B",
 
   buttonText: "#000000",
 
