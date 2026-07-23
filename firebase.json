@@ -1,4 +1,10 @@
 {
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
   "emulators": {
     "dataconnect": {
       "dataDir": "backend/dataconnect/.dataconnect/pgliteData"
