@@ -99,14 +99,26 @@ enum DisputeStatus {
 
 type User @table(name: "users", key: "id") {
   id: String! @default(expr: "auth.uid")
-  firstName: String!
-  lastName: String!
   email: String! @col(dataType: "varchar(255)")
+  displayName: String! @col(dataType: "varchar(50)")
+  username: String @col(dataType: "varchar(20)") @unique
+  bio: String!
+    @col(dataType: "varchar(300)")
+    @default(value: "")
+  location: String!
+    @col(dataType: "varchar(80)")
+    @default(value: "")
   profilePhotoPath: String
-  trustRating: Float! @col(dataType: "numeric(3,2)") @default(value: 0)
-  role: UserRole! @default(value: MEMBER)
-  createdAt: Timestamp! @default(expr: "request.time")
-  updatedAt: Timestamp! @default(expr: "request.time")
+  trustRating: Float
+    @col(dataType: "numeric(3,2)")
+  onboardingCompleted: Boolean!
+    @default(value: false)
+  role: UserRole!
+    @default(value: MEMBER)
+  createdAt: Timestamp!
+    @default(expr: "request.time")
+  updatedAt: Timestamp!
+    @default(expr: "request.time")
   deletedAt: Timestamp
 }
 

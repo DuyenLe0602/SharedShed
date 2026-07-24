@@ -1,7 +1,9 @@
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
+import { connectDataConnectEmulator, getDataConnect, } from "firebase/data-connect";
 import { getFirestore } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
+import { connectorConfig } from "../src/dataconnect-generated";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAxuqGbuMoSsKV1dx9jW8zsdpHCudis97g",
@@ -20,4 +22,9 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const storage = getStorage(app);
 
-export { auth, db, storage };
+// Initialize data-connect
+const dataConnect = getDataConnect(app, connectorConfig);
+if (__DEV__) { connectDataConnectEmulator(dataConnect, "127.0.0.1", 9399); }
+
+export { auth, dataConnect, db, storage };
+
