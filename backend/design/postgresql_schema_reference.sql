@@ -179,26 +179,56 @@ CREATE TABLE "reservations" (
 
   CONSTRAINT "reservation_pickup_method_check" CHECK (
     (
-      pickup_method = 'locker'
-      AND compartment_id IS NOT NULL
-      AND exchange_location IS NULL
+      "pickup_method" = 'locker'
+      AND "compartment_id" IS NOT NULL
+      AND "exchange_location" IS NULL
     )
     OR
     (
-      pickup_method = 'in_person'
-      AND compartment_id IS NULL
-      AND exchange_location IS NOT NULL
+      "pickup_method" = 'in_person'
+      AND "compartment_id" IS NULL
+      AND "exchange_location" IS NOT NULL
     )
+  ),
+
+  CONSTRAINT "exchange_location_not_blank" CHECK (
+    "exchange_location" IS NULL
+    OR char_length(trim("exchange_location")) > 0
+  ),
+
+  CONSTRAINT "exchange_notes_not_blank" CHECK (
+    "exchange_notes" IS NULL
+    OR char_length(trim("exchange_notes")) > 0
+  ),
+
+  CONSTRAINT "reservation_deposit_nonnegative" CHECK (
+    "deposit_amount" >= 0
+  ),
+
+  CONSTRAINT "reservation_fee_nonnegative" CHECK (
+    "rental_fee" >= 0
+  ),
+
+  CONSTRAINT "reservation_minimum_duration" CHECK (
+    "scheduled_end_at"
+      >= "scheduled_start_at" + INTERVAL '30 minutes'
+  ),
+
+  CONSTRAINT "reservation_start_interval" CHECK (
+    date_trunc('minute', "scheduled_start_at")
+      = "scheduled_start_at"
+    AND EXTRACT(
+      MINUTE FROM "scheduled_start_at"
+    )::integer % 15 = 0
+  ),
+
+  CONSTRAINT "reservation_end_interval" CHECK (
+    date_trunc('minute', "scheduled_end_at")
+      = "scheduled_end_at"
+    AND EXTRACT(
+      MINUTE FROM "scheduled_end_at"
+    )::integer % 15 = 0
   )
-  CONSTRAINT "exchange_location_not_blank" CHECK (exchange_location IS NULL OR char_length(trim(exchange_location)) > 0),
-  CONSTRAINT "exchange_notes_not_blank" CHECK (exchange_notes IS NULL OR char_length(trim(exchange_notes)) > 0),
-  CONSTRAINT "reservation_time_range" CHECK ("end_at" > "start_at"),
-  CONSTRAINT "reservation_deposit_nonnegative" CHECK (deposit_amount >= 0),
-  CONSTRAINT "reservation_fee_nonnegative" CHECK (rental_fee >= 0),
-  CONSTRAINT "reservation_time_range" CHECK ("scheduled_end_at" > "scheduled_start_at"),
-  CONSTRAINT "reservation_start_interval" CHECK (EXTRACT(MINUTE FROM "scheduled_start_at") IN (0, 30) AND EXTRACT(SECOND FROM "scheduled_start_at") = 0),
-  CONSTRAINT "reservation_end_interval" CHECK (EXTRACT(MINUTE FROM "scheduled_end_at") IN (0, 30) AND EXTRACT(SECOND FROM "scheduled_end_at") = 0),
-  CONSTRAINT "reservation_duration_interval" CHECK (EXTRACT(EPOCH FROM ("scheduled_end_at" - "scheduled_start_at"))::bigint % 1800 = 0)
 );
 
 ALTER TABLE "reservations"
@@ -347,43 +377,70 @@ BEFORE UPDATE ON "disputes"
 FOR EACH ROW
 EXECUTE FUNCTION "set_updated_at"();
 
-CREATE UNIQUE INDEX "users_email_lower_unique" ON "users" (lower("email"));
+CREATE UNIQUE INDEX "users_email_lower_unique" 
+ON "users" (lower("email"));
 
-CREATE INDEX "idx_items_owner" ON "items" ("owner_id");
+CREATE INDEX "idx_items_owner" 
+ON "items" ("owner_id");
 
-CREATE INDEX "idx_items_status" ON "items" ("status");
+CREATE INDEX "idx_items_status" 
+ON "items" ("status");
 
-CREATE UNIQUE INDEX "unique_compartment_per_locker" ON "locker_compartments" ("locker_id", "compartment_number");
+CREATE UNIQUE INDEX "unique_compartment_per_locker" 
+ON "locker_compartments" ("locker_id", "compartment_number");
 
-CREATE INDEX "idx_reservations_borrower_status" ON "reservations" ("borrower_id", "status");
+CREATE INDEX "idx_reservations_borrower_status" 
+ON "reservations" ("borrower_id", "status");
 
-CREATE INDEX "idx_reservations_item_times" ON "reservations" ("item_id", "start_at", "end_at");
+CREATE INDEX "idx_reservations_item_times"
+ON "reservations" (
+  "item_id",
+  "scheduled_start_at",
+  "scheduled_end_at"
+);
 
-CREATE INDEX "idx_reservations_compartment_times" ON "reservations" ("compartment_id", "start_at", "end_at");
+CREATE INDEX "idx_reservations_compartment_times"
+ON "reservations" (
+  "compartment_id",
+  "scheduled_start_at",
+  "scheduled_end_at"
+);
 
-CREATE UNIQUE INDEX "unique_reservation_code_type" ON "reservation_access_codes" ("reservation_id", "code_type");
+CREATE UNIQUE INDEX "unique_reservation_code_type" 
+ON "reservation_access_codes" ("reservation_id", "code_type");
 
-CREATE INDEX "idx_condition_logs_reservation" ON "condition_logs" ("reservation_id");
+CREATE INDEX "idx_condition_logs_reservation" 
+ON "condition_logs" ("reservation_id");
 
-CREATE INDEX "idx_condition_logs_uploader" ON "condition_logs" ("uploader_id");
+CREATE INDEX "idx_condition_logs_uploader" 
+ON "condition_logs" ("uploader_id");
 
-CREATE INDEX "idx_messages_reservation_sent" ON "messages" ("reservation_id", "sent_at");
+CREATE INDEX "idx_messages_reservation_sent" 
+ON "messages" ("reservation_id", "sent_at");
 
-CREATE INDEX "idx_messages_recipient_read" ON "messages" ("recipient_id", "is_read");
+CREATE INDEX "idx_messages_recipient_read" 
+ON "messages" ("recipient_id", "is_read");
 
-CREATE UNIQUE INDEX "unique_review_per_direction" ON "reviews" ("reservation_id", "reviewer_id", "reviewee_id");
+CREATE UNIQUE INDEX "unique_review_per_direction" 
+ON "reviews" ("reservation_id", "reviewer_id", "reviewee_id");
 
-CREATE INDEX "idx_reviews_reviewee" ON "reviews" ("reviewee_id");
+CREATE INDEX "idx_reviews_reviewee" 
+ON "reviews" ("reviewee_id");
 
-CREATE UNIQUE INDEX "unique_transaction_payment_ref" ON "transactions" ("payment_ref");
+CREATE UNIQUE INDEX "unique_transaction_payment_ref" 
+ON "transactions" ("payment_ref");
 
-CREATE INDEX "idx_transactions_reservation" ON "transactions" ("reservation_id");
+CREATE INDEX "idx_transactions_reservation" 
+ON "transactions" ("reservation_id");
 
-CREATE INDEX "idx_transactions_user" ON "transactions" ("user_id");
+CREATE INDEX "idx_transactions_user" 
+ON "transactions" ("user_id");
 
-CREATE INDEX "idx_disputes_reservation" ON "disputes" ("reservation_id");
+CREATE INDEX "idx_disputes_reservation" 
+ON "disputes" ("reservation_id");
 
-CREATE INDEX "idx_disputes_status_created" ON "disputes" ("status", "created_at");
+CREATE INDEX "idx_disputes_status_created" 
+ON "disputes" ("status", "created_at");
 
 COMMENT ON TABLE "users" IS 'Stores user account and SharedShed profile information.';
 

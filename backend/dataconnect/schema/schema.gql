@@ -1,52 +1,233 @@
-# Example schema for simple movie review app
+# SharedShed Firebase SQL Connect application schema
+#
+# Advanced PostgreSQL behavior—CHECK constraints, exclusion constraints,
+# triggers, functional indexes, and selected composite unique indexes—
+# remains in supplemental SQL after this schema compiles.
 
-# User table is keyed by Firebase Auth UID.
-type User @table {
-  # `@default(expr: "auth.uid")` sets it to Firebase Auth UID during insert and upsert.
+# Enums use PascalCase
+# fields use camelCase
+
+enum UserRole {
+  MEMBER
+  ADMIN
+}
+
+enum ItemCondition {
+  NEW_UNUSED
+  LIGHTLY_USED
+  SERVICEABLE
+  WORN
+  DAMAGED
+}
+
+enum ItemCategory {
+  HAND_TOOL
+  POWER_TOOL
+  MEASURING_TESTING
+  ACCESS_EQUIPMENT
+  LIFTING_MOVING
+  CLEANING_EQUIPMENT
+  OUTDOOR_EQUIPMENT
+  SAFETY_EQUIPMENT
+  OTHER
+}
+
+enum ItemStatus {
+  AVAILABLE
+  MAINTENANCE
+  RETIRED
+  LOST
+}
+
+enum LockerStatus {
+  ONLINE
+  MAINTENANCE
+  OFFLINE
+}
+
+enum CompartmentStatus {
+  AVAILABLE
+  OCCUPIED
+  MAINTENANCE
+  OFFLINE
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_OUT
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+enum PickupMethod {
+  LOCKER
+  IN_PERSON
+}
+
+enum AccessCodeType {
+  PICKUP
+  RETURN
+}
+
+enum ConditionLogType {
+  BEFORE_PICKUP
+  AFTER_RETURN
+  DAMAGE_REPORT
+}
+
+enum TransactionType {
+  RENTAL_FEE
+  DEPOSIT
+  REFUND
+  LATE_FEE
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+type User @table(name: "users", key: "id") {
   id: String! @default(expr: "auth.uid")
-  username: String! @col(dataType: "varchar(50)")
-  # The `user: User!` field in the Review table generates the following one-to-many query field.
-  #  reviews_on_user: [Review!]!
-  # The `Review` join table the following many-to-many query field.
-  #  movies_via_Review: [Movie!]!
+  firstName: String!
+  lastName: String!
+  email: String! @col(dataType: "varchar(255)")
+  profilePhotoPath: String
+  trustRating: Float! @col(dataType: "numeric(3,2)") @default(value: 0)
+  role: UserRole! @default(value: MEMBER)
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedAt: Timestamp! @default(expr: "request.time")
+  deletedAt: Timestamp
 }
 
-# Movie is keyed by a randomly generated UUID.
-type Movie @table {
-  # If you do not pass a 'key' to `@table`, Data Connect automatically adds the following 'id' column.
-  # Feel free to uncomment and customize it.
-  #  id: UUID! @default(expr: "uuidV4()")
+type Item @table(name: "items", key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  owner: User!
   title: String!
-  imageUrl: String!
-  genre: String
-}
-
-# MovieMetadata is a metadata attached to a Movie.
-# Movie <-> MovieMetadata is a one-to-one relationship
-type MovieMetadata @table {
-  # @unique ensures each Movie can only one MovieMetadata.
-  movie: Movie! @unique
-  # The movie field adds the following foreign key field. Feel free to uncomment and customize it.
-  #  movieId: UUID!
-  rating: Float
-  releaseYear: Int
   description: String
+  category: ItemCategory!
+  condition: ItemCondition!
+  status: ItemStatus! @default(value: AVAILABLE)
+  estimatedValue: Float @col(dataType: "numeric(10,2)")
+  rentalFeePerDay: Float! @col(dataType: "numeric(10,2)") @default(value: 0)
+  photoPaths: [String!]!
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedAt: Timestamp! @default(expr: "request.time")
+  deletedAt: Timestamp
 }
 
-# Reviews is a join table between User and Movie.
-# It has a composite primary keys `userUid` and `movieId`.
-# A user can leave reviews for many movies. A movie can have reviews from many users.
-# User  <-> Review is a one-to-many relationship
-# Movie <-> Review is a one-to-many relationship
-# Movie <-> User is a many-to-many relationship
-type Review @table(name: "Reviews", key: ["movie", "user"]) {
+type Locker @table(name: "lockers", key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  locationName: String!
+  address: String
+  latitude: Float
+  longitude: Float
+  status: LockerStatus! @default(value: OFFLINE)
+  lastPing: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type LockerCompartment @table(name: "locker_compartments", key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  locker: Locker!
+  compartmentNumber: Int!
+  status: CompartmentStatus! @default(value: AVAILABLE)
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type Reservation @table(name: "reservations", key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  borrower: User!
+  item: Item!
+  compartment: LockerCompartment
+  pickupMethod: PickupMethod!
+  scheduledStartAt: Timestamp!
+  scheduledEndAt: Timestamp!
+  pickedUpAt: Timestamp
+  returnedAt: Timestamp
+  exchangeLocation: String
+  exchangeNotes: String
+  status: ReservationStatus! @default(value: PENDING)
+  depositAmount: Float! @col(dataType: "numeric(10,2)") @default(value: 0)
+  rentalFee: Float! @col(dataType: "numeric(10,2)") @default(value: 0)
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type ReservationAccessCode @table(name: "reservation_access_codes", key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  reservation: Reservation!
+  codeHash: String!
+  codeType: AccessCodeType!
+  isUsed: Boolean! @default(value: false)
+  validFrom: Timestamp!
+  validUntil: Timestamp!
+  usedAt: Timestamp
+}
+
+type ConditionLog @table(name: "condition_logs", key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  reservation: Reservation!
+  uploader: User!
+  logType: ConditionLogType!
+  condition: ItemCondition!
+  photoPaths: [String!]!
+  notes: String
+  createdAt: Timestamp! @default(expr: "request.time")
+}
+
+type Message @table(name: "messages", key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  sender: User!
+  recipient: User!
+  reservation: Reservation!
+  body: String!
+  isRead: Boolean! @default(value: false)
+  sentAt: Timestamp! @default(expr: "request.time")
+}
+
+type Review @table(name: "reviews", key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  reservation: Reservation!
+  reviewer: User!
+  reviewee: User!
+  rating: Int!
+  comment: String
+  createdAt: Timestamp! @default(expr: "request.time")
+}
+
+type Transaction @table(name: "transactions", key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  reservation: Reservation!
   user: User!
-  # The user field adds the following foreign key field. Feel free to uncomment and customize it.
-  #  userUid: String!
-  movie: Movie!
-  # The movie field adds the following foreign key field. Feel free to uncomment and customize it.
-  #  movieId: UUID!
-  rating: Int
-  reviewText: String
-  reviewDate: Date! @default(expr: "request.time")
+  type: TransactionType!
+  amount: Float! @col(dataType: "numeric(10,2)")
+  currency: String! @col(dataType: "char(3)") @default(value: "USD")
+  status: TransactionStatus! @default(value: PENDING)
+  paymentRef: String @unique
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type Dispute @table(name: "disputes", key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  reservation: Reservation!
+  filedBy: User!
+  reason: String!
+  status: DisputeStatus! @default(value: OPEN)
+  resolutionNotes: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedAt: Timestamp! @default(expr: "request.time")
 }

@@ -7,9 +7,9 @@
 
 ## Running the frontend
 
-cd frontend
-npm install
-npx expo start
+cd frontend   
+npm install   
+npx expo start   
 
 This prevents developers from running `npm install` in the wrong directory.
 
