@@ -36,7 +36,7 @@ export default function SignUpScreen() {
       console.info("[SignUp] Creating Firebase account…");
       const credential = await createUserWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
       console.info("[SignUp] ✓ Firebase account created");
-      console.info("[SignUp] Creating Firestore profile and reserving username…");
+      console.info("[SignUp] Creating user profile…");
       await createSignupProfile(credential.user, displayName, usernameCheck.normalized);
       console.info("[SignUp] ✓ Profile initialization complete");
       console.info("[SignUp] Loading onboarding state into app context…");

@@ -1,15 +1,17 @@
+import { ProfileProvider, useProfileContext } from "@/context/ProfileContext";
 import { router, Stack, useSegments, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import "react-native-reanimated";
-import { ProfileProvider, useProfileContext } from "@/context/ProfileContext";
 import { useEffect, type PropsWithChildren } from "react";
+import "react-native-reanimated";
 
 function AuthGate({ children }: PropsWithChildren) {
   const { user, profile, loading } = useProfileContext();
   const segments = useSegments();
+  const onboardingCompleted = profile?.onboardingCompleted;
 
   useEffect(() => {
     if (loading) return;
+
     const rootSegment = String(segments[0] ?? "");
     const inAuth = rootSegment === "(auth)";
     const inOnboarding = rootSegment === "onboarding";
@@ -17,14 +19,18 @@ function AuthGate({ children }: PropsWithChildren) {
     if (!user && !inAuth) {
       console.info("[AuthGate] Redirecting signed-out user to login");
       router.replace("/(auth)/login");
-    } else if (user && profile && !profile.onboardingCompleted && !inOnboarding) {
+    } else if (user && onboardingCompleted === false && !inOnboarding) {
       console.info("[AuthGate] Redirecting incomplete profile to onboarding");
       router.replace("/onboarding" as Href);
-    } else if (user && profile?.onboardingCompleted && (inAuth || inOnboarding || !rootSegment)) {
+    } else if (
+      user &&
+      onboardingCompleted === true &&
+      (inAuth || inOnboarding || !rootSegment)
+    ) {
       console.info("[AuthGate] Redirecting completed profile to home");
       router.replace("/(tabs)/home");
     }
-  }, [loading, profile, segments, user]);
+  }, [loading, onboardingCompleted, segments, user]);
 
   return children;
 }

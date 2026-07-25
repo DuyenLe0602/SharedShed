@@ -1,7 +1,7 @@
 import { auth } from "@/lib/firebase";
 import {
-  ensureCurrentUserProfile,
   completeCurrentUserOnboarding,
+  ensureCurrentUserProfile,
   updateCurrentUserProfile,
 } from "@/services/user-profile";
 import type { EditableProfile, UserProfile } from "@/types/user-profile";
@@ -22,8 +22,8 @@ type ProfileContextValue = {
   loading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
-  save: (values: EditableProfile, photoURL?: string | null) => Promise<void>;
-  completeOnboarding: (values: EditableProfile, photoURL?: string | null) => Promise<void>;
+  save: (values: EditableProfile, profilePhotoPath?: string | null) => Promise<void>;
+  completeOnboarding: (values: EditableProfile, profilePhotoPath?: string | null) => Promise<void>;
 };
 
 const ProfileContext = createContext<ProfileContextValue | null>(null);
@@ -81,15 +81,16 @@ export function ProfileProvider({ children }: PropsWithChildren) {
     }
   }, []);
 
-  const save = useCallback(async (values: EditableProfile, photoURL?: string | null) => {
-    const updated = await updateCurrentUserProfile(values, photoURL);
+  const save = useCallback(async (values: EditableProfile, profilePhotoPath?: string | null) => {
+    const updated = await updateCurrentUserProfile(values, profilePhotoPath);
     setProfile(updated);
   }, []);
 
-  const completeOnboarding = useCallback(async (values: EditableProfile, photoURL?: string | null) => {
-    const updated = await completeCurrentUserOnboarding(values, photoURL);
+  const completeOnboarding = useCallback(async (values: EditableProfile, profilePhotoPath?: string | null) => {
+    const updated = await completeCurrentUserOnboarding(values, profilePhotoPath);
+    console.info("[ProfileContext] onboarding completed:", updated.onboardingCompleted);
     setProfile(updated);
-  }, []);
+  }, [],);
 
   const value = useMemo(
     () => ({ user, profile, loading, error, refresh, save, completeOnboarding }),

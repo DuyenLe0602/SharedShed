@@ -1,14 +1,49 @@
 mutation CreateMyProfile(
+  $expectedUid: String!
   $displayName: String!
   $username: String!
   $email: String!
-) @auth(level: USER) {
+) @auth(expr: "auth.uid == vars.expectedUid") {
   user_upsert(
     data: {
       id_expr: "auth.uid"
       displayName: $displayName
       username: $username
       email: $email
+    }
+  )
+}
+
+mutation UpdateMyProfile(
+  $expectedUid: String!
+  $displayName: String!
+  $username: String!
+  $bio: String!
+  $location: String!
+  $onboardingCompleted: Boolean!
+) @auth(expr: "auth.uid == vars.expectedUid") {
+  user_update(
+    id_expr: "auth.uid"
+    data: {
+      displayName: $displayName
+      username: $username
+      bio: $bio
+      location: $location
+      onboardingCompleted: $onboardingCompleted
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+mutation UpdateMyProfilePhoto(
+  $expectedUid: String!
+  $profilePhotoPath: String
+) @auth(expr: "auth.uid == vars.expectedUid") {
+  user_update(
+    id_expr: "auth.uid"
+    data: {
+      profilePhotoPath: $profilePhotoPath
+      updatedAt_expr: "request.time"
     }
   )
 }

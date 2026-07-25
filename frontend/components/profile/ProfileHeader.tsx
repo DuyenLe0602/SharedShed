@@ -1,11 +1,12 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
-import { StyleSheet, Text, View } from "react-native";
 import { COLORS } from "@/constants/colors";
 import type { UserProfile } from "@/types/user-profile";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { StyleSheet, Text, View } from "react-native";
 import ProfileAvatar from "./ProfileAvatar";
 
 export default function ProfileHeader({ profile }: { profile: UserProfile }) {
-  const memberSince = profile.createdAt?.toDate?.().toLocaleDateString(undefined, { month: "long", year: "numeric" }) ?? "Recently";
+  const createdAtDate = profile.createdAt ? new Date(profile.createdAt) : null;
+  const memberSince = createdAtDate && !Number.isNaN(createdAtDate.getTime()) ? createdAtDate.toLocaleDateString(undefined, { month: "long", year: "numeric", }) : "Recently";
   return (
     <View style={styles.container}>
       <ProfileAvatar photoURL={profile.photoURL} displayName={profile.displayName} />

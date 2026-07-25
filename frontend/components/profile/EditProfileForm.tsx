@@ -1,16 +1,16 @@
 import { COLORS } from "@/constants/colors";
-import type { EditableProfile } from "@/types/user-profile";
 import { useUsernameAvailability } from "@/hooks/useUsernameAvailability";
+import type { EditableProfile } from "@/types/user-profile";
 import { isValidDisplayName, normalizeUsername } from "@/utils/auth-validation";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
-type Props = { initialValues: EditableProfile; currentUid: string; saving: boolean; submitTitle?: string; onSubmit: (values: EditableProfile) => Promise<void> };
+type Props = { initialValues: EditableProfile; currentUsername: string | null; saving: boolean; submitTitle?: string; onSubmit: (values: EditableProfile) => Promise<void> };
 
-export default function EditProfileForm({ initialValues, currentUid, saving, submitTitle = "Save changes", onSubmit }: Props) {
+export default function EditProfileForm({ initialValues, currentUsername, saving, submitTitle = "Save changes", onSubmit }: Props) {
   const [values, setValues] = useState(initialValues);
   const set = (field: keyof EditableProfile, value: string) => setValues((current) => ({ ...current, [field]: value }));
-  const usernameCheck = useUsernameAvailability(values.username ?? "", currentUid);
+  const usernameCheck = useUsernameAvailability(values.username ?? "", currentUsername);
   const valid = isValidDisplayName(values.displayName) && usernameCheck.available;
   const usernameHint = usernameCheck.validationError ?? (
     usernameCheck.status === "checking" ? "Checking availability…" :

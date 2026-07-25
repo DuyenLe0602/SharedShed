@@ -12,12 +12,20 @@ For each operation, there is a wrapper hook that can be used to call the operati
 
 Here are all of the hooks that get generated:
 ```ts
-import { useCreateMyProfile, useGetMyProfile } from '@dataconnect/generated/react';
+import { useCreateMyProfile, useUpdateMyProfile, useUpdateMyProfilePhoto, useGetMyProfile, useCheckUsernameAvailability, useGetUserProfileById } from '@dataconnect/generated/react';
 // The types of these hooks are available in react/index.d.ts
 
 const { data, isPending, isSuccess, isError, error } = useCreateMyProfile(createMyProfileVars);
 
-const { data, isPending, isSuccess, isError, error } = useGetMyProfile();
+const { data, isPending, isSuccess, isError, error } = useUpdateMyProfile(updateMyProfileVars);
+
+const { data, isPending, isSuccess, isError, error } = useUpdateMyProfilePhoto(updateMyProfilePhotoVars);
+
+const { data, isPending, isSuccess, isError, error } = useGetMyProfile(getMyProfileVars);
+
+const { data, isPending, isSuccess, isError, error } = useCheckUsernameAvailability(checkUsernameAvailabilityVars);
+
+const { data, isPending, isSuccess, isError, error } = useGetUserProfileById(getUserProfileByIdVars);
 
 ```
 
@@ -56,14 +64,26 @@ If a user is not using a supported framework, they can use the generated SDK dir
 Here's an example of how to use it with the first 5 operations:
 
 ```js
-import { createMyProfile, getMyProfile } from '@dataconnect/generated';
+import { createMyProfile, updateMyProfile, updateMyProfilePhoto, getMyProfile, checkUsernameAvailability, getUserProfileById } from '@dataconnect/generated';
 
 
 // Operation CreateMyProfile:  For variables, look at type CreateMyProfileVars in ../index.d.ts
 const { data } = await CreateMyProfile(dataConnect, createMyProfileVars);
 
-// Operation GetMyProfile: 
-const { data } = await GetMyProfile(dataConnect);
+// Operation UpdateMyProfile:  For variables, look at type UpdateMyProfileVars in ../index.d.ts
+const { data } = await UpdateMyProfile(dataConnect, updateMyProfileVars);
+
+// Operation UpdateMyProfilePhoto:  For variables, look at type UpdateMyProfilePhotoVars in ../index.d.ts
+const { data } = await UpdateMyProfilePhoto(dataConnect, updateMyProfilePhotoVars);
+
+// Operation GetMyProfile:  For variables, look at type GetMyProfileVars in ../index.d.ts
+const { data } = await GetMyProfile(dataConnect, getMyProfileVars);
+
+// Operation CheckUsernameAvailability:  For variables, look at type CheckUsernameAvailabilityVars in ../index.d.ts
+const { data } = await CheckUsernameAvailability(dataConnect, checkUsernameAvailabilityVars);
+
+// Operation GetUserProfileById:  For variables, look at type GetUserProfileByIdVars in ../index.d.ts
+const { data } = await GetUserProfileById(dataConnect, getUserProfileByIdVars);
 
 
 ```

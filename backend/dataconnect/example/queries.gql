@@ -1,4 +1,4 @@
-query GetMyProfile @auth(level: USER) {
+query GetMyProfile($expectedUid: String!) @auth(expr: "auth.uid == vars.expectedUid") {
   user(key: { id_expr: "auth.uid" }) {
     id
     email
@@ -12,5 +12,42 @@ query GetMyProfile @auth(level: USER) {
     role
     createdAt
     updatedAt
+  }
+}
+
+query CheckUsernameAvailability(
+  $username: String!
+) @auth(
+  level: PUBLIC
+  insecureReason: "Usernames are public profile identifiers and availability must be checked before account creation."
+) {
+  users(
+    where: {
+      username: {
+        eq: $username
+      }
+    }
+    limit: 1
+  ) {
+    username
+  }
+}
+
+query GetUserProfileById(
+  $uid: String!
+) @auth(level: USER) {
+  user(key: { id: $uid }) {
+    id
+    displayName
+    username
+    bio
+    location
+    profilePhotoPath
+    trustRating
+    onboardingCompleted
+    role
+    createdAt
+    updatedAt
+    deletedAt
   }
 }

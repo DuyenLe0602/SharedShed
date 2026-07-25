@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
 import { isUsernameAvailable } from "@/services/user-profile";
 import { getUsernameError, normalizeUsername } from "@/utils/auth-validation";
+import { useEffect, useState } from "react";
+
 
 type Availability = "idle" | "checking" | "available" | "taken" | "error";
 
-export function useUsernameAvailability(value: string, currentUid?: string) {
+export function useUsernameAvailability(value: string, currentUsername?: string | null) {
   const normalized = normalizeUsername(value);
   const validationError = getUsernameError(normalized);
   const [status, setStatus] = useState<Availability>("idle");
@@ -18,7 +19,7 @@ export function useUsernameAvailability(value: string, currentUid?: string) {
     setStatus("checking");
     const timer = setTimeout(async () => {
       try {
-        const available = await isUsernameAvailable(normalized, currentUid);
+        const available = await isUsernameAvailable(normalized, currentUsername);
         if (active) setStatus(available ? "available" : "taken");
       } catch {
         if (active) setStatus("error");
@@ -28,7 +29,7 @@ export function useUsernameAvailability(value: string, currentUid?: string) {
       active = false;
       clearTimeout(timer);
     };
-  }, [normalized, validationError, currentUid]);
+  }, [normalized, validationError, currentUsername]);
 
   return { normalized, validationError, status, available: status === "available" };
 }

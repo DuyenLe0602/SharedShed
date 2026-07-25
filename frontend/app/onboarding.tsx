@@ -1,10 +1,10 @@
-import ProfileAvatar from "@/components/profile/ProfileAvatar";
 import EditProfileForm from "@/components/profile/EditProfileForm";
+import ProfileAvatar from "@/components/profile/ProfileAvatar";
 import { COLORS } from "@/constants/colors";
 import { useProfileContext } from "@/context/ProfileContext";
 import { uploadCurrentUserAvatar } from "@/services/user-profile";
-import { router } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -12,6 +12,7 @@ export default function OnboardingScreen() {
   const { user, profile, loading, error, refresh, completeOnboarding } = useProfileContext();
   const [selectedImage, setSelectedImage] = useState<{ uri: string; mimeType?: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const router = useRouter();
 
   if (loading) return <View style={styles.center}><ActivityIndicator size="large" color={COLORS.sharedBlue} /><Text style={styles.muted}>Preparing your profile…</Text></View>;
   if (error || !user || !profile) {
@@ -39,8 +40,9 @@ export default function OnboardingScreen() {
   const submit = async (values: Parameters<typeof completeOnboarding>[0]) => {
     setSaving(true);
     try {
-      const photoURL = selectedImage ? await uploadCurrentUserAvatar(selectedImage.uri, selectedImage.mimeType) : undefined;
-      await completeOnboarding(values, photoURL);
+      const profilePhotoPath = selectedImage ? await uploadCurrentUserAvatar(selectedImage.uri, selectedImage.mimeType) : undefined;
+      await completeOnboarding(values, profilePhotoPath);
+      console.info("[Onboarding] ✓ Setup complete; navigating home");
       router.replace("/(tabs)/home");
     } catch (error) {
       Alert.alert("Could not finish setup", error instanceof Error ? error.message : "Please check your connection and try again.");
@@ -57,13 +59,13 @@ export default function OnboardingScreen() {
         <Text style={styles.subtitle}>Help neighbors know who they’re sharing with. You can change these details later.</Text>
         <View style={styles.avatar}>
           <ProfileAvatar photoURL={selectedImage?.uri || profile.photoURL} displayName={profile.displayName} editable onPress={() => void pickImage()} />
-          <Pressable onPress={() => void pickImage()}><Text style={styles.photoText}>{selectedImage || profile.photoURL ? "Change photo" : "Add a profile photo"}</Text></Pressable>
+          <Pressable onPress={() => void pickImage()}><Text style={styles.photoText}>{selectedImage || profile.profilePhotoPath ? "Change photo" : "Add a profile photo"}</Text></Pressable>
           <Text style={styles.optional}>Optional</Text>
         </View>
         <EditProfileForm
           key={`${profile.uid}:${profile.username ?? "new"}`}
           initialValues={{ displayName: profile.displayName, username: profile.username, bio: profile.bio, location: profile.location }}
-          currentUid={user.uid}
+          currentUsername={profile.username}
           saving={saving}
           submitTitle="Finish setup"
           onSubmit={submit}

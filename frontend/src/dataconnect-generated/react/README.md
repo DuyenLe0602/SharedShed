@@ -18,8 +18,12 @@ You can also follow the instructions from the [Data Connect documentation](https
   - [*Connecting to the local Emulator*](#connecting-to-the-local-emulator)
 - [**Queries**](#queries)
   - [*GetMyProfile*](#getmyprofile)
+  - [*CheckUsernameAvailability*](#checkusernameavailability)
+  - [*GetUserProfileById*](#getuserprofilebyid)
 - [**Mutations**](#mutations)
   - [*CreateMyProfile*](#createmyprofile)
+  - [*UpdateMyProfile*](#updatemyprofile)
+  - [*UpdateMyProfilePhoto*](#updatemyprofilephoto)
 
 # TanStack Query Firebase & TanStack React Query
 This SDK provides [React](https://react.dev/) hooks generated specific to your application, for the operations found in the connector `example`. These hooks are generated using [TanStack Query Firebase](https://react-query-firebase.invertase.dev/) by our partners at Invertase, a library built on top of [TanStack React Query v5](https://tanstack.com/query/v5/docs/framework/react/overview).
@@ -115,15 +119,21 @@ Below are examples of how to use the `example` connector's generated Query hook 
 You can execute the `GetMyProfile` Query using the following Query hook function, which is defined in [dataconnect-generated/react/index.d.ts](./index.d.ts):
 
 ```javascript
-useGetMyProfile(dc: DataConnect, options?: useDataConnectQueryOptions<GetMyProfileData>): UseDataConnectQueryResult<GetMyProfileData, undefined>;
+useGetMyProfile(dc: DataConnect, vars: GetMyProfileVariables, options?: useDataConnectQueryOptions<GetMyProfileData>): UseDataConnectQueryResult<GetMyProfileData, GetMyProfileVariables>;
 ```
 You can also pass in a `DataConnect` instance to the Query hook function.
 ```javascript
-useGetMyProfile(options?: useDataConnectQueryOptions<GetMyProfileData>): UseDataConnectQueryResult<GetMyProfileData, undefined>;
+useGetMyProfile(vars: GetMyProfileVariables, options?: useDataConnectQueryOptions<GetMyProfileData>): UseDataConnectQueryResult<GetMyProfileData, GetMyProfileVariables>;
 ```
 
 ### Variables
-The `GetMyProfile` Query has no variables.
+The `GetMyProfile` Query requires an argument of type `GetMyProfileVariables`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+
+```javascript
+export interface GetMyProfileVariables {
+  expectedUid: string;
+}
+```
 ### Return Type
 Recall that calling the `GetMyProfile` Query hook function returns a `UseQueryResult` object. This object holds the state of your Query, including whether the Query is loading, has completed, or has succeeded/failed, and any data returned by the Query, among other things.
 
@@ -155,26 +165,212 @@ To learn more about the `UseQueryResult` object, see the [TanStack React Query d
 
 ```javascript
 import { getDataConnect } from 'firebase/data-connect';
-import { connectorConfig } from '@dataconnect/generated';
+import { connectorConfig, GetMyProfileVariables } from '@dataconnect/generated';
 import { useGetMyProfile } from '@dataconnect/generated/react'
 
 export default function GetMyProfileComponent() {
+  // The `useGetMyProfile` Query hook requires an argument of type `GetMyProfileVariables`:
+  const getMyProfileVars: GetMyProfileVariables = {
+    expectedUid: ..., 
+  };
+
   // You don't have to do anything to "execute" the Query.
   // Call the Query hook function to get a `UseQueryResult` object which holds the state of your Query.
-  const query = useGetMyProfile();
+  const query = useGetMyProfile(getMyProfileVars);
+  // Variables can be defined inline as well.
+  const query = useGetMyProfile({ expectedUid: ..., });
 
   // You can also pass in a `DataConnect` instance to the Query hook function.
   const dataConnect = getDataConnect(connectorConfig);
-  const query = useGetMyProfile(dataConnect);
+  const query = useGetMyProfile(dataConnect, getMyProfileVars);
 
   // You can also pass in a `useDataConnectQueryOptions` object to the Query hook function.
   const options = { staleTime: 5 * 1000 };
-  const query = useGetMyProfile(options);
+  const query = useGetMyProfile(getMyProfileVars, options);
 
   // You can also pass both a `DataConnect` instance and a `useDataConnectQueryOptions` object.
   const dataConnect = getDataConnect(connectorConfig);
   const options = { staleTime: 5 * 1000 };
-  const query = useGetMyProfile(dataConnect, options);
+  const query = useGetMyProfile(dataConnect, getMyProfileVars, options);
+
+  // Then, you can render your component dynamically based on the status of the Query.
+  if (query.isPending) {
+    return <div>Loading...</div>;
+  }
+
+  if (query.isError) {
+    return <div>Error: {query.error.message}</div>;
+  }
+
+  // If the Query is successful, you can access the data returned using the `UseQueryResult.data` field.
+  if (query.isSuccess) {
+    console.log(query.data.user);
+  }
+  return <div>Query execution {query.isSuccess ? 'successful' : 'failed'}!</div>;
+}
+```
+
+## CheckUsernameAvailability
+You can execute the `CheckUsernameAvailability` Query using the following Query hook function, which is defined in [dataconnect-generated/react/index.d.ts](./index.d.ts):
+
+```javascript
+useCheckUsernameAvailability(dc: DataConnect, vars: CheckUsernameAvailabilityVariables, options?: useDataConnectQueryOptions<CheckUsernameAvailabilityData>): UseDataConnectQueryResult<CheckUsernameAvailabilityData, CheckUsernameAvailabilityVariables>;
+```
+You can also pass in a `DataConnect` instance to the Query hook function.
+```javascript
+useCheckUsernameAvailability(vars: CheckUsernameAvailabilityVariables, options?: useDataConnectQueryOptions<CheckUsernameAvailabilityData>): UseDataConnectQueryResult<CheckUsernameAvailabilityData, CheckUsernameAvailabilityVariables>;
+```
+
+### Variables
+The `CheckUsernameAvailability` Query requires an argument of type `CheckUsernameAvailabilityVariables`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+
+```javascript
+export interface CheckUsernameAvailabilityVariables {
+  username: string;
+}
+```
+### Return Type
+Recall that calling the `CheckUsernameAvailability` Query hook function returns a `UseQueryResult` object. This object holds the state of your Query, including whether the Query is loading, has completed, or has succeeded/failed, and any data returned by the Query, among other things.
+
+To check the status of a Query, use the `UseQueryResult.status` field. You can also check for pending / success / error status using the `UseQueryResult.isPending`, `UseQueryResult.isSuccess`, and `UseQueryResult.isError` fields.
+
+To access the data returned by a Query, use the `UseQueryResult.data` field. The data for the `CheckUsernameAvailability` Query is of type `CheckUsernameAvailabilityData`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+```javascript
+export interface CheckUsernameAvailabilityData {
+  users: ({
+    username?: string | null;
+  })[];
+}
+```
+
+To learn more about the `UseQueryResult` object, see the [TanStack React Query documentation](https://tanstack.com/query/v5/docs/framework/react/reference/useQuery).
+
+### Using `CheckUsernameAvailability`'s Query hook function
+
+```javascript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, CheckUsernameAvailabilityVariables } from '@dataconnect/generated';
+import { useCheckUsernameAvailability } from '@dataconnect/generated/react'
+
+export default function CheckUsernameAvailabilityComponent() {
+  // The `useCheckUsernameAvailability` Query hook requires an argument of type `CheckUsernameAvailabilityVariables`:
+  const checkUsernameAvailabilityVars: CheckUsernameAvailabilityVariables = {
+    username: ..., 
+  };
+
+  // You don't have to do anything to "execute" the Query.
+  // Call the Query hook function to get a `UseQueryResult` object which holds the state of your Query.
+  const query = useCheckUsernameAvailability(checkUsernameAvailabilityVars);
+  // Variables can be defined inline as well.
+  const query = useCheckUsernameAvailability({ username: ..., });
+
+  // You can also pass in a `DataConnect` instance to the Query hook function.
+  const dataConnect = getDataConnect(connectorConfig);
+  const query = useCheckUsernameAvailability(dataConnect, checkUsernameAvailabilityVars);
+
+  // You can also pass in a `useDataConnectQueryOptions` object to the Query hook function.
+  const options = { staleTime: 5 * 1000 };
+  const query = useCheckUsernameAvailability(checkUsernameAvailabilityVars, options);
+
+  // You can also pass both a `DataConnect` instance and a `useDataConnectQueryOptions` object.
+  const dataConnect = getDataConnect(connectorConfig);
+  const options = { staleTime: 5 * 1000 };
+  const query = useCheckUsernameAvailability(dataConnect, checkUsernameAvailabilityVars, options);
+
+  // Then, you can render your component dynamically based on the status of the Query.
+  if (query.isPending) {
+    return <div>Loading...</div>;
+  }
+
+  if (query.isError) {
+    return <div>Error: {query.error.message}</div>;
+  }
+
+  // If the Query is successful, you can access the data returned using the `UseQueryResult.data` field.
+  if (query.isSuccess) {
+    console.log(query.data.users);
+  }
+  return <div>Query execution {query.isSuccess ? 'successful' : 'failed'}!</div>;
+}
+```
+
+## GetUserProfileById
+You can execute the `GetUserProfileById` Query using the following Query hook function, which is defined in [dataconnect-generated/react/index.d.ts](./index.d.ts):
+
+```javascript
+useGetUserProfileById(dc: DataConnect, vars: GetUserProfileByIdVariables, options?: useDataConnectQueryOptions<GetUserProfileByIdData>): UseDataConnectQueryResult<GetUserProfileByIdData, GetUserProfileByIdVariables>;
+```
+You can also pass in a `DataConnect` instance to the Query hook function.
+```javascript
+useGetUserProfileById(vars: GetUserProfileByIdVariables, options?: useDataConnectQueryOptions<GetUserProfileByIdData>): UseDataConnectQueryResult<GetUserProfileByIdData, GetUserProfileByIdVariables>;
+```
+
+### Variables
+The `GetUserProfileById` Query requires an argument of type `GetUserProfileByIdVariables`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+
+```javascript
+export interface GetUserProfileByIdVariables {
+  uid: string;
+}
+```
+### Return Type
+Recall that calling the `GetUserProfileById` Query hook function returns a `UseQueryResult` object. This object holds the state of your Query, including whether the Query is loading, has completed, or has succeeded/failed, and any data returned by the Query, among other things.
+
+To check the status of a Query, use the `UseQueryResult.status` field. You can also check for pending / success / error status using the `UseQueryResult.isPending`, `UseQueryResult.isSuccess`, and `UseQueryResult.isError` fields.
+
+To access the data returned by a Query, use the `UseQueryResult.data` field. The data for the `GetUserProfileById` Query is of type `GetUserProfileByIdData`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+```javascript
+export interface GetUserProfileByIdData {
+  user?: {
+    id: string;
+    displayName: string;
+    username?: string | null;
+    bio: string;
+    location: string;
+    profilePhotoPath?: string | null;
+    trustRating?: number | null;
+    onboardingCompleted: boolean;
+    role: UserRole;
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+    deletedAt?: TimestampString | null;
+  } & User_Key;
+}
+```
+
+To learn more about the `UseQueryResult` object, see the [TanStack React Query documentation](https://tanstack.com/query/v5/docs/framework/react/reference/useQuery).
+
+### Using `GetUserProfileById`'s Query hook function
+
+```javascript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, GetUserProfileByIdVariables } from '@dataconnect/generated';
+import { useGetUserProfileById } from '@dataconnect/generated/react'
+
+export default function GetUserProfileByIdComponent() {
+  // The `useGetUserProfileById` Query hook requires an argument of type `GetUserProfileByIdVariables`:
+  const getUserProfileByIdVars: GetUserProfileByIdVariables = {
+    uid: ..., 
+  };
+
+  // You don't have to do anything to "execute" the Query.
+  // Call the Query hook function to get a `UseQueryResult` object which holds the state of your Query.
+  const query = useGetUserProfileById(getUserProfileByIdVars);
+  // Variables can be defined inline as well.
+  const query = useGetUserProfileById({ uid: ..., });
+
+  // You can also pass in a `DataConnect` instance to the Query hook function.
+  const dataConnect = getDataConnect(connectorConfig);
+  const query = useGetUserProfileById(dataConnect, getUserProfileByIdVars);
+
+  // You can also pass in a `useDataConnectQueryOptions` object to the Query hook function.
+  const options = { staleTime: 5 * 1000 };
+  const query = useGetUserProfileById(getUserProfileByIdVars, options);
+
+  // You can also pass both a `DataConnect` instance and a `useDataConnectQueryOptions` object.
+  const dataConnect = getDataConnect(connectorConfig);
+  const options = { staleTime: 5 * 1000 };
+  const query = useGetUserProfileById(dataConnect, getUserProfileByIdVars, options);
 
   // Then, you can render your component dynamically based on the status of the Query.
   if (query.isPending) {
@@ -233,6 +429,7 @@ The `CreateMyProfile` Mutation requires an argument of type `CreateMyProfileVari
 
 ```javascript
 export interface CreateMyProfileVariables {
+  expectedUid: string;
   displayName: string;
   username: string;
   email: string;
@@ -285,13 +482,14 @@ export default function CreateMyProfileComponent() {
   // After calling the Mutation hook function, you must call `UseMutationResult.mutate()` to execute the Mutation.
   // The `useCreateMyProfile` Mutation requires an argument of type `CreateMyProfileVariables`:
   const createMyProfileVars: CreateMyProfileVariables = {
+    expectedUid: ..., 
     displayName: ..., 
     username: ..., 
     email: ..., 
   };
   mutation.mutate(createMyProfileVars);
   // Variables can be defined inline as well.
-  mutation.mutate({ displayName: ..., username: ..., email: ..., });
+  mutation.mutate({ expectedUid: ..., displayName: ..., username: ..., email: ..., });
 
   // You can also pass in a `useDataConnectMutationOptions` object to `UseMutationResult.mutate()`.
   const options = {
@@ -311,6 +509,206 @@ export default function CreateMyProfileComponent() {
   // If the Mutation is successful, you can access the data returned using the `UseMutationResult.data` field.
   if (mutation.isSuccess) {
     console.log(mutation.data.user_upsert);
+  }
+  return <div>Mutation execution {mutation.isSuccess ? 'successful' : 'failed'}!</div>;
+}
+```
+
+## UpdateMyProfile
+You can execute the `UpdateMyProfile` Mutation using the `UseMutationResult` object returned by the following Mutation hook function (which is defined in [dataconnect-generated/react/index.d.ts](./index.d.ts)):
+```javascript
+useUpdateMyProfile(options?: useDataConnectMutationOptions<UpdateMyProfileData, FirebaseError, UpdateMyProfileVariables>): UseDataConnectMutationResult<UpdateMyProfileData, UpdateMyProfileVariables>;
+```
+You can also pass in a `DataConnect` instance to the Mutation hook function.
+```javascript
+useUpdateMyProfile(dc: DataConnect, options?: useDataConnectMutationOptions<UpdateMyProfileData, FirebaseError, UpdateMyProfileVariables>): UseDataConnectMutationResult<UpdateMyProfileData, UpdateMyProfileVariables>;
+```
+
+### Variables
+The `UpdateMyProfile` Mutation requires an argument of type `UpdateMyProfileVariables`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+
+```javascript
+export interface UpdateMyProfileVariables {
+  expectedUid: string;
+  displayName: string;
+  username: string;
+  bio: string;
+  location: string;
+  onboardingCompleted: boolean;
+}
+```
+### Return Type
+Recall that calling the `UpdateMyProfile` Mutation hook function returns a `UseMutationResult` object. This object holds the state of your Mutation, including whether the Mutation is loading, has completed, or has succeeded/failed, among other things.
+
+To check the status of a Mutation, use the `UseMutationResult.status` field. You can also check for pending / success / error status using the `UseMutationResult.isPending`, `UseMutationResult.isSuccess`, and `UseMutationResult.isError` fields.
+
+To execute the Mutation, call `UseMutationResult.mutate()`. This function executes the Mutation, but does not return the data from the Mutation.
+
+To access the data returned by a Mutation, use the `UseMutationResult.data` field. The data for the `UpdateMyProfile` Mutation is of type `UpdateMyProfileData`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+```javascript
+export interface UpdateMyProfileData {
+  user_update?: User_Key | null;
+}
+```
+
+To learn more about the `UseMutationResult` object, see the [TanStack React Query documentation](https://tanstack.com/query/v5/docs/framework/react/reference/useMutation).
+
+### Using `UpdateMyProfile`'s Mutation hook function
+
+```javascript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, UpdateMyProfileVariables } from '@dataconnect/generated';
+import { useUpdateMyProfile } from '@dataconnect/generated/react'
+
+export default function UpdateMyProfileComponent() {
+  // Call the Mutation hook function to get a `UseMutationResult` object which holds the state of your Mutation.
+  const mutation = useUpdateMyProfile();
+
+  // You can also pass in a `DataConnect` instance to the Mutation hook function.
+  const dataConnect = getDataConnect(connectorConfig);
+  const mutation = useUpdateMyProfile(dataConnect);
+
+  // You can also pass in a `useDataConnectMutationOptions` object to the Mutation hook function.
+  const options = {
+    onSuccess: () => { console.log('Mutation succeeded!'); }
+  };
+  const mutation = useUpdateMyProfile(options);
+
+  // You can also pass both a `DataConnect` instance and a `useDataConnectMutationOptions` object.
+  const dataConnect = getDataConnect(connectorConfig);
+  const options = {
+    onSuccess: () => { console.log('Mutation succeeded!'); }
+  };
+  const mutation = useUpdateMyProfile(dataConnect, options);
+
+  // After calling the Mutation hook function, you must call `UseMutationResult.mutate()` to execute the Mutation.
+  // The `useUpdateMyProfile` Mutation requires an argument of type `UpdateMyProfileVariables`:
+  const updateMyProfileVars: UpdateMyProfileVariables = {
+    expectedUid: ..., 
+    displayName: ..., 
+    username: ..., 
+    bio: ..., 
+    location: ..., 
+    onboardingCompleted: ..., 
+  };
+  mutation.mutate(updateMyProfileVars);
+  // Variables can be defined inline as well.
+  mutation.mutate({ expectedUid: ..., displayName: ..., username: ..., bio: ..., location: ..., onboardingCompleted: ..., });
+
+  // You can also pass in a `useDataConnectMutationOptions` object to `UseMutationResult.mutate()`.
+  const options = {
+    onSuccess: () => { console.log('Mutation succeeded!'); }
+  };
+  mutation.mutate(updateMyProfileVars, options);
+
+  // Then, you can render your component dynamically based on the status of the Mutation.
+  if (mutation.isPending) {
+    return <div>Loading...</div>;
+  }
+
+  if (mutation.isError) {
+    return <div>Error: {mutation.error.message}</div>;
+  }
+
+  // If the Mutation is successful, you can access the data returned using the `UseMutationResult.data` field.
+  if (mutation.isSuccess) {
+    console.log(mutation.data.user_update);
+  }
+  return <div>Mutation execution {mutation.isSuccess ? 'successful' : 'failed'}!</div>;
+}
+```
+
+## UpdateMyProfilePhoto
+You can execute the `UpdateMyProfilePhoto` Mutation using the `UseMutationResult` object returned by the following Mutation hook function (which is defined in [dataconnect-generated/react/index.d.ts](./index.d.ts)):
+```javascript
+useUpdateMyProfilePhoto(options?: useDataConnectMutationOptions<UpdateMyProfilePhotoData, FirebaseError, UpdateMyProfilePhotoVariables>): UseDataConnectMutationResult<UpdateMyProfilePhotoData, UpdateMyProfilePhotoVariables>;
+```
+You can also pass in a `DataConnect` instance to the Mutation hook function.
+```javascript
+useUpdateMyProfilePhoto(dc: DataConnect, options?: useDataConnectMutationOptions<UpdateMyProfilePhotoData, FirebaseError, UpdateMyProfilePhotoVariables>): UseDataConnectMutationResult<UpdateMyProfilePhotoData, UpdateMyProfilePhotoVariables>;
+```
+
+### Variables
+The `UpdateMyProfilePhoto` Mutation requires an argument of type `UpdateMyProfilePhotoVariables`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+
+```javascript
+export interface UpdateMyProfilePhotoVariables {
+  expectedUid: string;
+  profilePhotoPath?: string | null;
+}
+```
+### Return Type
+Recall that calling the `UpdateMyProfilePhoto` Mutation hook function returns a `UseMutationResult` object. This object holds the state of your Mutation, including whether the Mutation is loading, has completed, or has succeeded/failed, among other things.
+
+To check the status of a Mutation, use the `UseMutationResult.status` field. You can also check for pending / success / error status using the `UseMutationResult.isPending`, `UseMutationResult.isSuccess`, and `UseMutationResult.isError` fields.
+
+To execute the Mutation, call `UseMutationResult.mutate()`. This function executes the Mutation, but does not return the data from the Mutation.
+
+To access the data returned by a Mutation, use the `UseMutationResult.data` field. The data for the `UpdateMyProfilePhoto` Mutation is of type `UpdateMyProfilePhotoData`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+```javascript
+export interface UpdateMyProfilePhotoData {
+  user_update?: User_Key | null;
+}
+```
+
+To learn more about the `UseMutationResult` object, see the [TanStack React Query documentation](https://tanstack.com/query/v5/docs/framework/react/reference/useMutation).
+
+### Using `UpdateMyProfilePhoto`'s Mutation hook function
+
+```javascript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, UpdateMyProfilePhotoVariables } from '@dataconnect/generated';
+import { useUpdateMyProfilePhoto } from '@dataconnect/generated/react'
+
+export default function UpdateMyProfilePhotoComponent() {
+  // Call the Mutation hook function to get a `UseMutationResult` object which holds the state of your Mutation.
+  const mutation = useUpdateMyProfilePhoto();
+
+  // You can also pass in a `DataConnect` instance to the Mutation hook function.
+  const dataConnect = getDataConnect(connectorConfig);
+  const mutation = useUpdateMyProfilePhoto(dataConnect);
+
+  // You can also pass in a `useDataConnectMutationOptions` object to the Mutation hook function.
+  const options = {
+    onSuccess: () => { console.log('Mutation succeeded!'); }
+  };
+  const mutation = useUpdateMyProfilePhoto(options);
+
+  // You can also pass both a `DataConnect` instance and a `useDataConnectMutationOptions` object.
+  const dataConnect = getDataConnect(connectorConfig);
+  const options = {
+    onSuccess: () => { console.log('Mutation succeeded!'); }
+  };
+  const mutation = useUpdateMyProfilePhoto(dataConnect, options);
+
+  // After calling the Mutation hook function, you must call `UseMutationResult.mutate()` to execute the Mutation.
+  // The `useUpdateMyProfilePhoto` Mutation requires an argument of type `UpdateMyProfilePhotoVariables`:
+  const updateMyProfilePhotoVars: UpdateMyProfilePhotoVariables = {
+    expectedUid: ..., 
+    profilePhotoPath: ..., // optional
+  };
+  mutation.mutate(updateMyProfilePhotoVars);
+  // Variables can be defined inline as well.
+  mutation.mutate({ expectedUid: ..., profilePhotoPath: ..., });
+
+  // You can also pass in a `useDataConnectMutationOptions` object to `UseMutationResult.mutate()`.
+  const options = {
+    onSuccess: () => { console.log('Mutation succeeded!'); }
+  };
+  mutation.mutate(updateMyProfilePhotoVars, options);
+
+  // Then, you can render your component dynamically based on the status of the Mutation.
+  if (mutation.isPending) {
+    return <div>Loading...</div>;
+  }
+
+  if (mutation.isError) {
+    return <div>Error: {mutation.error.message}</div>;
+  }
+
+  // If the Mutation is successful, you can access the data returned using the `UseMutationResult.data` field.
+  if (mutation.isSuccess) {
+    console.log(mutation.data.user_update);
   }
   return <div>Mutation execution {mutation.isSuccess ? 'successful' : 'failed'}!</div>;
 }

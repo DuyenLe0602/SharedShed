@@ -1,18 +1,53 @@
-import { auth, db, storage } from "@/lib/firebase";
-import type { EditableProfile, UserProfile } from "@/types/user-profile";
-import { getUsernameError, normalizeUsername } from "@/utils/auth-validation";
-import { updateProfile as updateAuthProfile, type User } from "firebase/auth";
+import { auth, dataConnect, storage } from "@/lib/firebase";
+import type {
+  EditableProfile,
+  UserProfile,
+} from "@/types/user-profile";
 import {
-  doc,
-  getDoc,
-  runTransaction,
-  serverTimestamp,
-  Timestamp,
-} from "firebase/firestore";
-import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
+  getUsernameError,
+  normalizeUsername,
+} from "@/utils/auth-validation";
 
-const usersCollection = "users";
-const usernamesCollection = "usernames";
+import {
+  getIdToken,
+  updateProfile as updateAuthProfile,
+  type User,
+} from "firebase/auth";
+
+import {
+  getDownloadURL,
+  ref,
+  uploadBytes,
+} from "firebase/storage";
+
+import {
+  checkUsernameAvailability,
+  createMyProfile,
+  getMyProfile,
+  getMyProfileRef,
+  getUserProfileById,
+  updateMyProfile,
+  updateMyProfilePhoto,
+} from "@dataconnect/generated";
+
+import {
+  executeQuery,
+  QueryFetchPolicy,
+} from "firebase/data-connect";
+
+type SqlProfileRecord = {
+  id: string;
+  displayName: string;
+  username?: string | null;
+  bio: string;
+  location: string;
+  profilePhotoPath?: string | null;
+  trustRating?: number | null;
+  onboardingCompleted: boolean;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+};
 
 export class UsernameTakenError extends Error {
   constructor() {
@@ -21,168 +56,519 @@ export class UsernameTakenError extends Error {
   }
 }
 
-function userDocument(uid: string) {
-  return doc(db, usersCollection, uid);
-}
+function requireCurrentUser(): User {
+  const user = auth.currentUser;
 
-function usernameDocument(username: string) {
-  return doc(db, usernamesCollection, normalizeUsername(username));
-}
-
-function accountCreatedAt(user: User) {
-  const creationTime = user.metadata.creationTime;
-  return creationTime ? Timestamp.fromDate(new Date(creationTime)) : Timestamp.now();
-}
-
-export async function ensureCurrentUserProfile(user: User): Promise<UserProfile> {
-  const reference = userDocument(user.uid);
-  console.info("[ProfileInit] Checking Firestore profile…");
-  const created = await runTransaction(db, async (transaction) => {
-    const snapshot = await transaction.get(reference);
-    if (snapshot.exists()) return false;
-
-    transaction.set(reference, {
-      uid: user.uid,
-      displayName: user.displayName?.trim() || user.email?.split("@")[0] || "SharedShed member",
-      username: null,
-      bio: "",
-      location: "",
-      photoURL: user.photoURL || null,
-      rating: null,
-      activeListingCount: 0,
-      onboardingCompleted: false,
-      createdAt: accountCreatedAt(user),
-      updatedAt: serverTimestamp(),
-    });
-    return true;
-  });
-  console.info(created ? "[ProfileInit] ✓ Firestore profile created" : "[ProfileInit] ✓ Firestore profile already exists");
-
-  const profileSnapshot = await getDoc(reference);
-  if (!profileSnapshot.exists()) throw new Error("Profile initialization did not create a profile document.");
-  console.info("[ProfileInit] ✓ Onboarding state loaded");
-  return { uid: profileSnapshot.id, ...profileSnapshot.data() } as UserProfile;
-}
-
-export async function getUserProfile(uid: string): Promise<UserProfile | null> {
-  const snapshot = await getDoc(userDocument(uid));
-  return snapshot.exists() ? ({ uid: snapshot.id, ...snapshot.data() } as UserProfile) : null;
-}
-
-export async function isUsernameAvailable(username: string, currentUid?: string) {
-  if (getUsernameError(username)) return false;
-  const snapshot = await getDoc(usernameDocument(username));
-  return !snapshot.exists() || snapshot.data().uid === currentUid;
-}
-
-export function validateProfile(values: EditableProfile) {
-  const displayName = values.displayName.trim();
-  const username = normalizeUsername(values.username ?? "");
-  const bio = values.bio.trim();
-  const location = values.location.trim();
-
-  if (displayName.length < 2 || displayName.length > 50) {
-    throw new Error("Display name must be between 2 and 50 characters.");
+  if (!user) {
+    throw new Error("You must be signed in.");
   }
-  const usernameError = getUsernameError(username);
-  if (usernameError) throw new Error(usernameError);
-  if (bio.length > 300) throw new Error("Bio must be 300 characters or fewer.");
-  if (location.length > 80) throw new Error("Location must be 80 characters or fewer.");
-  return { displayName, username, bio, location };
+
+  return user;
 }
 
-async function reserveUsernameAndUpdateProfile(
+const SQL_AUTH_SYNC_ATTEMPTS = 30;
+const SQL_AUTH_SYNC_DELAY_MS = 100;
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
+}
+
+async function waitForSqlConnectAuth(
   user: User,
-  values: ReturnType<typeof validateProfile>,
-  photoURL: string | null | undefined,
-  onboardingCompleted: boolean,
-) {
-  const profileRef = userDocument(user.uid);
-  const desiredRef = usernameDocument(values.username);
+): Promise<void> {
+  await getIdToken(user, true);
 
-  console.info("[ProfileInit] Reserving username and writing profile…");
-  await runTransaction(db, async (transaction) => {
-    const profileSnapshot = await transaction.get(profileRef);
-    const desiredSnapshot = await transaction.get(desiredRef);
-    const oldUsername = profileSnapshot.data()?.username as string | null | undefined;
-    const oldRef = oldUsername && oldUsername !== values.username ? usernameDocument(oldUsername) : null;
-    const oldSnapshot = oldRef ? await transaction.get(oldRef) : null;
+  let lastError: unknown;
 
-    if (desiredSnapshot.exists() && desiredSnapshot.data().uid !== user.uid) {
-      throw new UsernameTakenError();
+  for (
+    let attempt = 0;
+    attempt < SQL_AUTH_SYNC_ATTEMPTS;
+    attempt += 1
+  ) {
+    try {
+      /*
+       * The server rejects this request when Data Connect is
+       * still using another user's token. A null user result
+       * now safely means the correct user has no profile yet.
+       */
+      await getMyProfile(dataConnect, {
+        expectedUid: user.uid,
+      });
+
+      return;
+    } catch (error) {
+      lastError = error;
+      await delay(SQL_AUTH_SYNC_DELAY_MS);
     }
+  }
 
-    if (!desiredSnapshot.exists() || oldUsername !== values.username) {
-      transaction.set(desiredRef, { uid: user.uid, updatedAt: serverTimestamp() });
-    }
-    if (oldRef && oldSnapshot?.data()?.uid === user.uid) transaction.delete(oldRef);
+  console.error(
+    "[ProfileInit] SQL authentication synchronization failed.",
+    lastError,
+  );
 
-    const baseProfile = profileSnapshot.exists() ? {} : {
-      uid: user.uid,
-      rating: null,
-      activeListingCount: 0,
-      createdAt: accountCreatedAt(user),
-    };
-    transaction.set(profileRef, {
-      ...baseProfile,
-      ...values,
-      ...(photoURL !== undefined ? { photoURL } : {}),
-      onboardingCompleted,
-      updatedAt: serverTimestamp(),
-    }, { merge: true });
-  });
-  console.info("[ProfileInit] ✓ Username reserved");
-  console.info("[ProfileInit] ✓ Firestore profile saved");
+  throw new Error(
+    "SQL Connect authentication did not synchronize with the current Firebase user.",
+  );
 }
 
-async function syncAuthProfile(user: User, displayName: string, photoURL?: string | null) {
+function throwProfileWriteError(error: unknown): never {
+  const message =
+    error instanceof Error
+      ? error.message.toLowerCase()
+      : String(error).toLowerCase();
+
+  /*
+   * The availability query provides normal UX, while the SQL
+   * unique constraint remains the final protection against two
+   * users claiming the same username simultaneously.
+   */
+  if (
+    message.includes("username") &&
+    (
+      message.includes("unique") ||
+      message.includes("duplicate") ||
+      message.includes("already exists")
+    )
+  ) {
+    throw new UsernameTakenError();
+  }
+
+  if (error instanceof Error) {
+    throw error;
+  }
+
+  throw new Error("The profile could not be saved.");
+}
+
+export async function getStorageDownloadUrl(
+  storagePath: string | null | undefined,
+): Promise<string | null> {
+  if (!storagePath) {
+    return null;
+  }
+
   try {
-    await updateAuthProfile(user, {
-      displayName,
-      ...(photoURL !== undefined ? { photoURL } : {}),
-    });
-  } catch {
-    // Firestore remains the profile source of truth.
+    return getDownloadURL(
+      ref(storage, storagePath),
+    );
+  } catch (error) {
+    console.warn(
+      `[ProfilePhoto] Could not resolve ${storagePath}.`,
+      error,
+    );
+
+    return null;
   }
 }
 
-export async function createSignupProfile(user: User, displayName: string, username: string) {
-  console.info("[ProfileInit] Creating first-time profile…");
-  const values = validateProfile({ displayName, username, bio: "", location: "" });
-  await reserveUsernameAndUpdateProfile(user, values, user.photoURL || null, false);
-  await syncAuthProfile(user, values.displayName);
-  const profile = await getUserProfile(user.uid);
-  if (!profile) throw new Error("The profile could not be loaded after creation.");
-  console.info("[ProfileInit] ✓ First-time profile initialized");
+async function mapSqlProfile(
+  sqlProfile: SqlProfileRecord,
+): Promise<UserProfile> {
+  const profilePhotoPath =
+    sqlProfile.profilePhotoPath ?? null;
+
+  const photoURL = await getStorageDownloadUrl(
+    profilePhotoPath,
+  );
+
+  return {
+    uid: sqlProfile.id,
+    displayName: sqlProfile.displayName,
+    username: sqlProfile.username ?? "",
+    bio: sqlProfile.bio,
+    location: sqlProfile.location,
+
+    // Stored database value:
+    profilePhotoPath,
+
+    // Runtime display value:
+    photoURL,
+
+    rating: sqlProfile.trustRating ?? null,
+    activeListingCount: 0,
+    onboardingCompleted:
+      sqlProfile.onboardingCompleted,
+    createdAt: sqlProfile.createdAt,
+    updatedAt: sqlProfile.updatedAt,
+  };
+}
+
+async function loadCurrentProfileFromSql(
+  expectedUid: string,
+): Promise<UserProfile | null> {
+  const profileRef = getMyProfileRef(dataConnect, {
+    expectedUid,
+  });
+
+  const result = await executeQuery(
+    profileRef, { fetchPolicy: QueryFetchPolicy.SERVER_ONLY }
+  );
+
+  const sqlProfile = result.data.user;
+
+  if (!sqlProfile) {
+    return null;
+  }
+
+  return mapSqlProfile(sqlProfile);
+}
+
+const PROFILE_LOAD_ATTEMPTS = 30;
+const PROFILE_LOAD_DELAY_MS = 100;
+
+async function requireCurrentSqlProfile(
+  expectedUid: string,
+): Promise<UserProfile> {
+  for (
+    let attempt = 0;
+    attempt < PROFILE_LOAD_ATTEMPTS;
+    attempt += 1
+  ) {
+    const profile =
+      await loadCurrentProfileFromSql(expectedUid);
+
+    if (profile) {
+      return profile;
+    }
+
+    /*
+     * During signup, the Auth listener may begin loading
+     * before createSignupProfile creates the SQL row.
+     */
+    await delay(PROFILE_LOAD_DELAY_MS);
+  }
+
+  throw new Error(
+    "No SQL profile exists for the authenticated user.",
+  );
+}
+
+export async function ensureCurrentUserProfile(
+  user: User,
+): Promise<UserProfile> {
+  console.info(
+    "[ProfileInit] Synchronizing SQL authentication…",
+  );
+
+  await waitForSqlConnectAuth(user);
+
+  console.info(
+    "[ProfileInit] Checking SQL profile…",
+  );
+
+  const profile = await requireCurrentSqlProfile(user.uid);
+
+  if (profile.uid !== user.uid) {
+    throw new Error(
+      "The loaded SQL profile does not match the authenticated user.",
+    );
+  }
+
+  console.info("[ProfileInit] ✓ SQL profile loaded");
+  console.info(
+    "[ProfileInit] ✓ Onboarding state loaded",
+  );
+
   return profile;
 }
 
-export async function completeCurrentUserOnboarding(values: EditableProfile, photoURL?: string | null) {
-  const user = auth.currentUser;
-  if (!user) throw new Error("You must be signed in to complete your profile.");
-  const cleanValues = validateProfile(values);
-  await reserveUsernameAndUpdateProfile(user, cleanValues, photoURL, true);
-  await syncAuthProfile(user, cleanValues.displayName, photoURL);
-  return getUserProfile(user.uid);
+export async function getUserProfile(
+  uid: string,
+): Promise<UserProfile | null> {
+  const result = await getUserProfileById(
+    dataConnect,
+    { uid },
+  );
+
+  const sqlProfile = result.data.user;
+
+  if (!sqlProfile || sqlProfile.deletedAt) {
+    return null;
+  }
+
+  return mapSqlProfile(sqlProfile);
 }
 
-export async function updateCurrentUserProfile(values: EditableProfile, photoURL?: string | null) {
-  const user = auth.currentUser;
-  if (!user) throw new Error("You must be signed in to update your profile.");
-  const cleanValues = validateProfile(values);
-  await reserveUsernameAndUpdateProfile(user, cleanValues, photoURL, true);
-  await syncAuthProfile(user, cleanValues.displayName, photoURL);
-  return getUserProfile(user.uid);
+export async function isUsernameAvailable(
+  username: string,
+  currentUsername?: string | null,
+): Promise<boolean> {
+  const normalized = normalizeUsername(username);
+
+  if (getUsernameError(normalized)) {
+    return false;
+  }
+
+  if (
+    currentUsername &&
+    normalized === normalizeUsername(currentUsername)
+  ) {
+    return true;
+  }
+
+  const result = await checkUsernameAvailability(
+    dataConnect,
+    {
+      username: normalized,
+    },
+  );
+
+  return result.data.users.length === 0;
 }
 
-export async function uploadCurrentUserAvatar(uri: string, mimeType = "image/jpeg") {
-  const user = auth.currentUser;
-  if (!user) throw new Error("You must be signed in to upload a profile photo.");
-  const response = await fetch(uri);
-  if (!response.ok) throw new Error("The selected image could not be read.");
+export function validateProfile(
+  values: EditableProfile,
+) {
+  const displayName = values.displayName.trim();
+  const username = normalizeUsername(
+    values.username ?? "",
+  );
+  const bio = values.bio.trim();
+  const location = values.location.trim();
+
+  if (
+    displayName.length < 2 ||
+    displayName.length > 50
+  ) {
+    throw new Error(
+      "Display name must be between 2 and 50 characters.",
+    );
+  }
+
+  const usernameError =
+    getUsernameError(username);
+
+  if (usernameError) {
+    throw new Error(usernameError);
+  }
+
+  if (bio.length > 300) {
+    throw new Error(
+      "Bio must be 300 characters or fewer.",
+    );
+  }
+
+  if (location.length > 80) {
+    throw new Error(
+      "Location must be 80 characters or fewer.",
+    );
+  }
+
+  return {
+    displayName,
+    username,
+    bio,
+    location,
+  };
+}
+
+async function syncAuthDisplayName(
+  user: User,
+  displayName: string,
+): Promise<void> {
+  try {
+    await updateAuthProfile(user, {
+      displayName,
+    });
+  } catch (error) {
+    /*
+     * SQL remains the application profile source. An Auth
+     * display-name synchronization failure should not undo
+     * a successful SQL profile write.
+     */
+    console.warn(
+      "[ProfileUpdate] Firebase Auth display name was not synchronized.",
+      error,
+    );
+  }
+}
+
+async function saveSqlProfile(
+  user: User,
+  values: ReturnType<typeof validateProfile>,
+  onboardingCompleted: boolean,
+  profilePhotoPath?: string | null,
+): Promise<void> {
+  console.info(
+    "[ProfileUpdate] Writing SQL profile…",
+  );
+
+  try {
+    await updateMyProfile(dataConnect, {
+      expectedUid: user.uid,
+      displayName: values.displayName,
+      username: values.username,
+      bio: values.bio,
+      location: values.location,
+      onboardingCompleted,
+    });
+
+    /*
+     * undefined means no new image was selected, so keep the
+     * current SQL path. null means explicitly clear it.
+     */
+    if (profilePhotoPath !== undefined) {
+      await updateMyProfilePhoto(dataConnect, {
+        expectedUid: user.uid,
+        profilePhotoPath,
+      });
+    }
+  } catch (error) {
+    throwProfileWriteError(error);
+  }
+
+  console.info(
+    "[ProfileUpdate] ✓ SQL profile saved",
+  );
+}
+
+export async function createSignupProfile(
+  user: User,
+  displayName: string,
+  username: string,
+): Promise<UserProfile> {
+  console.info(
+    "[ProfileInit] Creating first-time SQL profile…",
+  );
+
+  const email =
+    user.email?.trim().toLowerCase();
+
+  if (!email) {
+    throw new Error(
+      "An email address is required to create a profile.",
+    );
+  }
+
+  const values = validateProfile({
+    displayName,
+    username,
+    bio: "",
+    location: "",
+  });
+
+  console.info(
+    "[ProfileInit] Synchronizing SQL authentication…",
+  );
+
+  await waitForSqlConnectAuth(user);
+
+  console.info(
+    "[ProfileInit] Writing first-time SQL profile…",
+  );
+
+  try {
+    await createMyProfile(dataConnect, {
+      expectedUid: user.uid,
+      displayName: values.displayName,
+      username: values.username,
+      email,
+    });
+  } catch (error) {
+    throwProfileWriteError(error);
+  }
+
+  await syncAuthDisplayName(
+    user,
+    values.displayName,
+  );
+
+  const profile = await requireCurrentSqlProfile(user.uid);
+
+  if (profile.uid !== user.uid) {
+    throw new Error(
+      "The created SQL profile does not match the authenticated user.",
+    );
+  }
+
+  console.info(
+    "[ProfileInit] ✓ First-time SQL profile initialized",
+  );
+
+  return profile;
+}
+
+export async function completeCurrentUserOnboarding(
+  values: EditableProfile,
+  profilePhotoPath?: string | null,
+): Promise<UserProfile> {
+  const user = requireCurrentUser();
+  const cleanValues = validateProfile(values);
+
+  await saveSqlProfile(
+    user,
+    cleanValues,
+    true,
+    profilePhotoPath,
+  );
+
+  await syncAuthDisplayName(
+    user,
+    cleanValues.displayName,
+  );
+
+  return requireCurrentSqlProfile(user.uid);
+}
+
+export async function updateCurrentUserProfile(
+  values: EditableProfile,
+  profilePhotoPath?: string | null,
+): Promise<UserProfile> {
+  const user = requireCurrentUser();
+  const cleanValues = validateProfile(values);
+
+  await saveSqlProfile(
+    user,
+    cleanValues,
+    true,
+    profilePhotoPath,
+  );
+
+  await syncAuthDisplayName(
+    user,
+    cleanValues.displayName,
+  );
+
+  return requireCurrentSqlProfile(user.uid);
+}
+
+export async function uploadCurrentUserAvatar(
+  imageUri: string,
+  mimeType?: string | null,
+): Promise<string> {
+  const user = requireCurrentUser();
+
+  const response = await fetch(imageUri);
   const blob = await response.blob();
-  const extension = mimeType.includes("png") ? "png" : "jpg";
-  const avatarRef = ref(storage, `users/${user.uid}/avatar.${extension}`);
-  await uploadBytes(avatarRef, blob, { contentType: mimeType });
-  return getDownloadURL(avatarRef);
+
+  const contentType =
+    mimeType ||
+    blob.type ||
+    "image/jpeg";
+
+  if (!contentType.startsWith("image/")) {
+    throw new Error(
+      "The selected file must be an image.",
+    );
+  }
+
+  /*
+   * A stable path means a new avatar replaces the old avatar
+   * rather than creating another stored object.
+   */
+  const avatarPath =
+    `users/${user.uid}/profile/avatar`;
+
+  const snapshot = await uploadBytes(
+    ref(storage, avatarPath),
+    blob,
+    {
+      contentType,
+    },
+  );
+
+  return snapshot.ref.fullPath;
 }
