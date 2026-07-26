@@ -37,7 +37,7 @@ const UserRole = {
 exports.UserRole = UserRole;
 
 const connectorConfig = {
-  connector: 'example',
+  connector: 'app',
   service: 'sharedshed',
   location: 'us-central1'
 };

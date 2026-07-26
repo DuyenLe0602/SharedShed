@@ -33,7 +33,7 @@ export const UserRole = {
 }
 
 export const connectorConfig = {
-  connector: 'example',
+  connector: 'app',
   service: 'sharedshed',
   location: 'us-central1'
 };
