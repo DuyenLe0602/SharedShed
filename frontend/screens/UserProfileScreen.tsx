@@ -1,10 +1,11 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
-import { COLORS } from "@/constants/colors";
-import { useUserProfile } from "@/hooks/useUserProfile";
-import { router, type Href } from "expo-router";
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import MyListings from "@/components/profile/MyListings";
 import ProfileHeader from "@/components/profile/ProfileHeader";
 import ProfileStats from "@/components/profile/ProfileStats";
+import { COLORS } from "@/constants/colors";
+import { useUserProfile } from "@/hooks/useUserProfile";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { router, type Href } from "expo-router";
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
 export default function UserProfileScreen({ uid, onLogout }: { uid?: string; onLogout?: () => void }) {
   const { profile, loading, error, refresh, isCurrentUser } = useUserProfile(uid);
@@ -20,7 +21,29 @@ export default function UserProfileScreen({ uid, onLogout }: { uid?: string; onL
       </View>
       <ProfileHeader profile={profile} />
       <ProfileStats rating={profile.rating} activeListings={profile.activeListingCount ?? 0} />
-      <View style={styles.section}><Text style={styles.sectionTitle}>Listings</Text><View style={styles.empty}><Ionicons name="construct-outline" size={30} color={COLORS.subtitle} /><Text style={styles.emptyTitle}>No active listings</Text><Text style={styles.emptyText}>Shared tools will appear here.</Text></View></View>
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Listings</Text>
+
+        {isCurrentUser ? (
+          <MyListings />
+        ) : (
+          <View style={styles.empty}>
+            <Ionicons
+              name="construct-outline"
+              size={30}
+              color={COLORS.subtitle}
+            />
+
+            <Text style={styles.emptyTitle}>
+              No active listings
+            </Text>
+
+            <Text style={styles.emptyText}>
+              Shared tools will appear here.
+            </Text>
+          </View>
+        )}
+      </View>
       {isCurrentUser && onLogout && <Pressable onPress={onLogout} style={styles.logout}><Ionicons name="log-out-outline" size={20} color={COLORS.danger} /><Text style={styles.logoutText}>Log out</Text></Pressable>}
     </ScrollView>
   );

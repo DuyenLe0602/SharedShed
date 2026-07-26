@@ -9,6 +9,33 @@ export type Int64String = string;
 export type DateString = string;
 
 
+export enum ItemCategory {
+  HAND_TOOL = "HAND_TOOL",
+  POWER_TOOL = "POWER_TOOL",
+  MEASURING_TESTING = "MEASURING_TESTING",
+  ACCESS_EQUIPMENT = "ACCESS_EQUIPMENT",
+  LIFTING_MOVING = "LIFTING_MOVING",
+  CLEANING_EQUIPMENT = "CLEANING_EQUIPMENT",
+  OUTDOOR_EQUIPMENT = "OUTDOOR_EQUIPMENT",
+  SAFETY_EQUIPMENT = "SAFETY_EQUIPMENT",
+  OTHER = "OTHER",
+};
+
+export enum ItemCondition {
+  NEW_UNUSED = "NEW_UNUSED",
+  LIGHTLY_USED = "LIGHTLY_USED",
+  SERVICEABLE = "SERVICEABLE",
+  WORN = "WORN",
+  DAMAGED = "DAMAGED",
+};
+
+export enum ItemStatus {
+  AVAILABLE = "AVAILABLE",
+  MAINTENANCE = "MAINTENANCE",
+  RETIRED = "RETIRED",
+  LOST = "LOST",
+};
+
 export enum UserRole {
   MEMBER = "MEMBER",
   ADMIN = "ADMIN",
@@ -31,6 +58,21 @@ export interface ConditionLog_Key {
   __typename?: 'ConditionLog_Key';
 }
 
+export interface CreateItemData {
+  item_insert: Item_Key;
+}
+
+export interface CreateItemVariables {
+  expectedUid: string;
+  title: string;
+  description?: string | null;
+  category: ItemCategory;
+  condition: ItemCondition;
+  estimatedValue?: number | null;
+  rentalFeePerDay: number;
+  photoPaths: string[];
+}
+
 export interface CreateMyProfileData {
   user_upsert: User_Key;
 }
@@ -45,6 +87,26 @@ export interface CreateMyProfileVariables {
 export interface Dispute_Key {
   id: UUIDString;
   __typename?: 'Dispute_Key';
+}
+
+export interface GetMyItemsData {
+  items: ({
+    id: UUIDString;
+    title: string;
+    description?: string | null;
+    category: ItemCategory;
+    condition: ItemCondition;
+    status: ItemStatus;
+    estimatedValue?: number | null;
+    rentalFeePerDay: number;
+    photoPaths: string[];
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+  } & Item_Key)[];
+}
+
+export interface GetMyItemsVariables {
+  expectedUid: string;
 }
 
 export interface GetMyProfileData {
@@ -129,6 +191,16 @@ export interface Transaction_Key {
   __typename?: 'Transaction_Key';
 }
 
+export interface UpdateMyItemPhotosData {
+  item_update?: Item_Key | null;
+}
+
+export interface UpdateMyItemPhotosVariables {
+  expectedUid: string;
+  itemId: UUIDString;
+  photoPaths: string[];
+}
+
 export interface UpdateMyProfileData {
   user_update?: User_Key | null;
 }
@@ -192,6 +264,30 @@ export const updateMyProfilePhotoRef: UpdateMyProfilePhotoRef;
 export function updateMyProfilePhoto(vars: UpdateMyProfilePhotoVariables): MutationPromise<UpdateMyProfilePhotoData, UpdateMyProfilePhotoVariables>;
 export function updateMyProfilePhoto(dc: DataConnect, vars: UpdateMyProfilePhotoVariables): MutationPromise<UpdateMyProfilePhotoData, UpdateMyProfilePhotoVariables>;
 
+interface CreateItemRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: CreateItemVariables): MutationRef<CreateItemData, CreateItemVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: CreateItemVariables): MutationRef<CreateItemData, CreateItemVariables>;
+  operationName: string;
+}
+export const createItemRef: CreateItemRef;
+
+export function createItem(vars: CreateItemVariables): MutationPromise<CreateItemData, CreateItemVariables>;
+export function createItem(dc: DataConnect, vars: CreateItemVariables): MutationPromise<CreateItemData, CreateItemVariables>;
+
+interface UpdateMyItemPhotosRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: UpdateMyItemPhotosVariables): MutationRef<UpdateMyItemPhotosData, UpdateMyItemPhotosVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: UpdateMyItemPhotosVariables): MutationRef<UpdateMyItemPhotosData, UpdateMyItemPhotosVariables>;
+  operationName: string;
+}
+export const updateMyItemPhotosRef: UpdateMyItemPhotosRef;
+
+export function updateMyItemPhotos(vars: UpdateMyItemPhotosVariables): MutationPromise<UpdateMyItemPhotosData, UpdateMyItemPhotosVariables>;
+export function updateMyItemPhotos(dc: DataConnect, vars: UpdateMyItemPhotosVariables): MutationPromise<UpdateMyItemPhotosData, UpdateMyItemPhotosVariables>;
+
 interface GetMyProfileRef {
   /* Allow users to create refs without passing in DataConnect */
   (vars: GetMyProfileVariables): QueryRef<GetMyProfileData, GetMyProfileVariables>;
@@ -227,4 +323,16 @@ export const getUserProfileByIdRef: GetUserProfileByIdRef;
 
 export function getUserProfileById(vars: GetUserProfileByIdVariables, options?: ExecuteQueryOptions): QueryPromise<GetUserProfileByIdData, GetUserProfileByIdVariables>;
 export function getUserProfileById(dc: DataConnect, vars: GetUserProfileByIdVariables, options?: ExecuteQueryOptions): QueryPromise<GetUserProfileByIdData, GetUserProfileByIdVariables>;
+
+interface GetMyItemsRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: GetMyItemsVariables): QueryRef<GetMyItemsData, GetMyItemsVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: GetMyItemsVariables): QueryRef<GetMyItemsData, GetMyItemsVariables>;
+  operationName: string;
+}
+export const getMyItemsRef: GetMyItemsRef;
+
+export function getMyItems(vars: GetMyItemsVariables, options?: ExecuteQueryOptions): QueryPromise<GetMyItemsData, GetMyItemsVariables>;
+export function getMyItems(dc: DataConnect, vars: GetMyItemsVariables, options?: ExecuteQueryOptions): QueryPromise<GetMyItemsData, GetMyItemsVariables>;
 

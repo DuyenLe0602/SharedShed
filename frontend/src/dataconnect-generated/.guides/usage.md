@@ -12,7 +12,7 @@ For each operation, there is a wrapper hook that can be used to call the operati
 
 Here are all of the hooks that get generated:
 ```ts
-import { useCreateMyProfile, useUpdateMyProfile, useUpdateMyProfilePhoto, useGetMyProfile, useCheckUsernameAvailability, useGetUserProfileById } from '@dataconnect/generated/react';
+import { useCreateMyProfile, useUpdateMyProfile, useUpdateMyProfilePhoto, useCreateItem, useUpdateMyItemPhotos, useGetMyProfile, useCheckUsernameAvailability, useGetUserProfileById, useGetMyItems } from '@dataconnect/generated/react';
 // The types of these hooks are available in react/index.d.ts
 
 const { data, isPending, isSuccess, isError, error } = useCreateMyProfile(createMyProfileVars);
@@ -21,11 +21,17 @@ const { data, isPending, isSuccess, isError, error } = useUpdateMyProfile(update
 
 const { data, isPending, isSuccess, isError, error } = useUpdateMyProfilePhoto(updateMyProfilePhotoVars);
 
+const { data, isPending, isSuccess, isError, error } = useCreateItem(createItemVars);
+
+const { data, isPending, isSuccess, isError, error } = useUpdateMyItemPhotos(updateMyItemPhotosVars);
+
 const { data, isPending, isSuccess, isError, error } = useGetMyProfile(getMyProfileVars);
 
 const { data, isPending, isSuccess, isError, error } = useCheckUsernameAvailability(checkUsernameAvailabilityVars);
 
 const { data, isPending, isSuccess, isError, error } = useGetUserProfileById(getUserProfileByIdVars);
+
+const { data, isPending, isSuccess, isError, error } = useGetMyItems(getMyItemsVars);
 
 ```
 
@@ -64,7 +70,7 @@ If a user is not using a supported framework, they can use the generated SDK dir
 Here's an example of how to use it with the first 5 operations:
 
 ```js
-import { createMyProfile, updateMyProfile, updateMyProfilePhoto, getMyProfile, checkUsernameAvailability, getUserProfileById } from '@dataconnect/generated';
+import { createMyProfile, updateMyProfile, updateMyProfilePhoto, createItem, updateMyItemPhotos, getMyProfile, checkUsernameAvailability, getUserProfileById, getMyItems } from '@dataconnect/generated';
 
 
 // Operation CreateMyProfile:  For variables, look at type CreateMyProfileVars in ../index.d.ts
@@ -76,6 +82,12 @@ const { data } = await UpdateMyProfile(dataConnect, updateMyProfileVars);
 // Operation UpdateMyProfilePhoto:  For variables, look at type UpdateMyProfilePhotoVars in ../index.d.ts
 const { data } = await UpdateMyProfilePhoto(dataConnect, updateMyProfilePhotoVars);
 
+// Operation CreateItem:  For variables, look at type CreateItemVars in ../index.d.ts
+const { data } = await CreateItem(dataConnect, createItemVars);
+
+// Operation UpdateMyItemPhotos:  For variables, look at type UpdateMyItemPhotosVars in ../index.d.ts
+const { data } = await UpdateMyItemPhotos(dataConnect, updateMyItemPhotosVars);
+
 // Operation GetMyProfile:  For variables, look at type GetMyProfileVars in ../index.d.ts
 const { data } = await GetMyProfile(dataConnect, getMyProfileVars);
 
@@ -84,6 +96,9 @@ const { data } = await CheckUsernameAvailability(dataConnect, checkUsernameAvail
 
 // Operation GetUserProfileById:  For variables, look at type GetUserProfileByIdVars in ../index.d.ts
 const { data } = await GetUserProfileById(dataConnect, getUserProfileByIdVars);
+
+// Operation GetMyItems:  For variables, look at type GetMyItemsVars in ../index.d.ts
+const { data } = await GetMyItems(dataConnect, getMyItemsVars);
 
 
 ```

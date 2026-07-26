@@ -1,5 +1,35 @@
 const { queryRef, executeQuery, validateArgsWithOptions, mutationRef, executeMutation, validateArgs, makeMemoryCacheProvider } = require('firebase/data-connect');
 
+const ItemCategory = {
+  HAND_TOOL: "HAND_TOOL",
+  POWER_TOOL: "POWER_TOOL",
+  MEASURING_TESTING: "MEASURING_TESTING",
+  ACCESS_EQUIPMENT: "ACCESS_EQUIPMENT",
+  LIFTING_MOVING: "LIFTING_MOVING",
+  CLEANING_EQUIPMENT: "CLEANING_EQUIPMENT",
+  OUTDOOR_EQUIPMENT: "OUTDOOR_EQUIPMENT",
+  SAFETY_EQUIPMENT: "SAFETY_EQUIPMENT",
+  OTHER: "OTHER",
+}
+exports.ItemCategory = ItemCategory;
+
+const ItemCondition = {
+  NEW_UNUSED: "NEW_UNUSED",
+  LIGHTLY_USED: "LIGHTLY_USED",
+  SERVICEABLE: "SERVICEABLE",
+  WORN: "WORN",
+  DAMAGED: "DAMAGED",
+}
+exports.ItemCondition = ItemCondition;
+
+const ItemStatus = {
+  AVAILABLE: "AVAILABLE",
+  MAINTENANCE: "MAINTENANCE",
+  RETIRED: "RETIRED",
+  LOST: "LOST",
+}
+exports.ItemStatus = ItemStatus;
+
 const UserRole = {
   MEMBER: "MEMBER",
   ADMIN: "ADMIN",
@@ -61,6 +91,34 @@ exports.updateMyProfilePhoto = function updateMyProfilePhoto(dcOrVars, vars) {
 }
 ;
 
+const createItemRef = (dcOrVars, vars) => {
+  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
+  dcInstance._useGeneratedSdk();
+  return mutationRef(dcInstance, 'CreateItem', inputVars);
+}
+createItemRef.operationName = 'CreateItem';
+exports.createItemRef = createItemRef;
+
+exports.createItem = function createItem(dcOrVars, vars) {
+  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
+  return executeMutation(createItemRef(dcInstance, inputVars));
+}
+;
+
+const updateMyItemPhotosRef = (dcOrVars, vars) => {
+  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
+  dcInstance._useGeneratedSdk();
+  return mutationRef(dcInstance, 'UpdateMyItemPhotos', inputVars);
+}
+updateMyItemPhotosRef.operationName = 'UpdateMyItemPhotos';
+exports.updateMyItemPhotosRef = updateMyItemPhotosRef;
+
+exports.updateMyItemPhotos = function updateMyItemPhotos(dcOrVars, vars) {
+  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
+  return executeMutation(updateMyItemPhotosRef(dcInstance, inputVars));
+}
+;
+
 const getMyProfileRef = (dcOrVars, vars) => {
   const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
   dcInstance._useGeneratedSdk();
@@ -103,5 +161,20 @@ exports.getUserProfileById = function getUserProfileById(dcOrVars, varsOrOptions
   
   const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
   return executeQuery(getUserProfileByIdRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
+}
+;
+
+const getMyItemsRef = (dcOrVars, vars) => {
+  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
+  dcInstance._useGeneratedSdk();
+  return queryRef(dcInstance, 'GetMyItems', inputVars);
+}
+getMyItemsRef.operationName = 'GetMyItems';
+exports.getMyItemsRef = getMyItemsRef;
+
+exports.getMyItems = function getMyItems(dcOrVars, varsOrOptions, options) {
+  
+  const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
+  return executeQuery(getMyItemsRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
 }
 ;

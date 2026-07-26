@@ -20,10 +20,13 @@ You can also follow the instructions from the [Data Connect documentation](https
   - [*GetMyProfile*](#getmyprofile)
   - [*CheckUsernameAvailability*](#checkusernameavailability)
   - [*GetUserProfileById*](#getuserprofilebyid)
+  - [*GetMyItems*](#getmyitems)
 - [**Mutations**](#mutations)
   - [*CreateMyProfile*](#createmyprofile)
   - [*UpdateMyProfile*](#updatemyprofile)
   - [*UpdateMyProfilePhoto*](#updatemyprofilephoto)
+  - [*CreateItem*](#createitem)
+  - [*UpdateMyItemPhotos*](#updatemyitemphotos)
 
 # TanStack Query Firebase & TanStack React Query
 This SDK provides [React](https://react.dev/) hooks generated specific to your application, for the operations found in the connector `example`. These hooks are generated using [TanStack Query Firebase](https://react-query-firebase.invertase.dev/) by our partners at Invertase, a library built on top of [TanStack React Query v5](https://tanstack.com/query/v5/docs/framework/react/overview).
@@ -389,6 +392,100 @@ export default function GetUserProfileByIdComponent() {
 }
 ```
 
+## GetMyItems
+You can execute the `GetMyItems` Query using the following Query hook function, which is defined in [dataconnect-generated/react/index.d.ts](./index.d.ts):
+
+```javascript
+useGetMyItems(dc: DataConnect, vars: GetMyItemsVariables, options?: useDataConnectQueryOptions<GetMyItemsData>): UseDataConnectQueryResult<GetMyItemsData, GetMyItemsVariables>;
+```
+You can also pass in a `DataConnect` instance to the Query hook function.
+```javascript
+useGetMyItems(vars: GetMyItemsVariables, options?: useDataConnectQueryOptions<GetMyItemsData>): UseDataConnectQueryResult<GetMyItemsData, GetMyItemsVariables>;
+```
+
+### Variables
+The `GetMyItems` Query requires an argument of type `GetMyItemsVariables`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+
+```javascript
+export interface GetMyItemsVariables {
+  expectedUid: string;
+}
+```
+### Return Type
+Recall that calling the `GetMyItems` Query hook function returns a `UseQueryResult` object. This object holds the state of your Query, including whether the Query is loading, has completed, or has succeeded/failed, and any data returned by the Query, among other things.
+
+To check the status of a Query, use the `UseQueryResult.status` field. You can also check for pending / success / error status using the `UseQueryResult.isPending`, `UseQueryResult.isSuccess`, and `UseQueryResult.isError` fields.
+
+To access the data returned by a Query, use the `UseQueryResult.data` field. The data for the `GetMyItems` Query is of type `GetMyItemsData`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+```javascript
+export interface GetMyItemsData {
+  items: ({
+    id: UUIDString;
+    title: string;
+    description?: string | null;
+    category: ItemCategory;
+    condition: ItemCondition;
+    status: ItemStatus;
+    estimatedValue?: number | null;
+    rentalFeePerDay: number;
+    photoPaths: string[];
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+  } & Item_Key)[];
+}
+```
+
+To learn more about the `UseQueryResult` object, see the [TanStack React Query documentation](https://tanstack.com/query/v5/docs/framework/react/reference/useQuery).
+
+### Using `GetMyItems`'s Query hook function
+
+```javascript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, GetMyItemsVariables } from '@dataconnect/generated';
+import { useGetMyItems } from '@dataconnect/generated/react'
+
+export default function GetMyItemsComponent() {
+  // The `useGetMyItems` Query hook requires an argument of type `GetMyItemsVariables`:
+  const getMyItemsVars: GetMyItemsVariables = {
+    expectedUid: ..., 
+  };
+
+  // You don't have to do anything to "execute" the Query.
+  // Call the Query hook function to get a `UseQueryResult` object which holds the state of your Query.
+  const query = useGetMyItems(getMyItemsVars);
+  // Variables can be defined inline as well.
+  const query = useGetMyItems({ expectedUid: ..., });
+
+  // You can also pass in a `DataConnect` instance to the Query hook function.
+  const dataConnect = getDataConnect(connectorConfig);
+  const query = useGetMyItems(dataConnect, getMyItemsVars);
+
+  // You can also pass in a `useDataConnectQueryOptions` object to the Query hook function.
+  const options = { staleTime: 5 * 1000 };
+  const query = useGetMyItems(getMyItemsVars, options);
+
+  // You can also pass both a `DataConnect` instance and a `useDataConnectQueryOptions` object.
+  const dataConnect = getDataConnect(connectorConfig);
+  const options = { staleTime: 5 * 1000 };
+  const query = useGetMyItems(dataConnect, getMyItemsVars, options);
+
+  // Then, you can render your component dynamically based on the status of the Query.
+  if (query.isPending) {
+    return <div>Loading...</div>;
+  }
+
+  if (query.isError) {
+    return <div>Error: {query.error.message}</div>;
+  }
+
+  // If the Query is successful, you can access the data returned using the `UseQueryResult.data` field.
+  if (query.isSuccess) {
+    console.log(query.data.items);
+  }
+  return <div>Query execution {query.isSuccess ? 'successful' : 'failed'}!</div>;
+}
+```
+
 # Mutations
 
 The React generated SDK provides Mutations hook functions that call and return [`useDataConnectMutation`](https://react-query-firebase.invertase.dev/react/data-connect/mutations) hooks from TanStack Query Firebase.
@@ -709,6 +806,212 @@ export default function UpdateMyProfilePhotoComponent() {
   // If the Mutation is successful, you can access the data returned using the `UseMutationResult.data` field.
   if (mutation.isSuccess) {
     console.log(mutation.data.user_update);
+  }
+  return <div>Mutation execution {mutation.isSuccess ? 'successful' : 'failed'}!</div>;
+}
+```
+
+## CreateItem
+You can execute the `CreateItem` Mutation using the `UseMutationResult` object returned by the following Mutation hook function (which is defined in [dataconnect-generated/react/index.d.ts](./index.d.ts)):
+```javascript
+useCreateItem(options?: useDataConnectMutationOptions<CreateItemData, FirebaseError, CreateItemVariables>): UseDataConnectMutationResult<CreateItemData, CreateItemVariables>;
+```
+You can also pass in a `DataConnect` instance to the Mutation hook function.
+```javascript
+useCreateItem(dc: DataConnect, options?: useDataConnectMutationOptions<CreateItemData, FirebaseError, CreateItemVariables>): UseDataConnectMutationResult<CreateItemData, CreateItemVariables>;
+```
+
+### Variables
+The `CreateItem` Mutation requires an argument of type `CreateItemVariables`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+
+```javascript
+export interface CreateItemVariables {
+  expectedUid: string;
+  title: string;
+  description?: string | null;
+  category: ItemCategory;
+  condition: ItemCondition;
+  estimatedValue?: number | null;
+  rentalFeePerDay: number;
+  photoPaths: string[];
+}
+```
+### Return Type
+Recall that calling the `CreateItem` Mutation hook function returns a `UseMutationResult` object. This object holds the state of your Mutation, including whether the Mutation is loading, has completed, or has succeeded/failed, among other things.
+
+To check the status of a Mutation, use the `UseMutationResult.status` field. You can also check for pending / success / error status using the `UseMutationResult.isPending`, `UseMutationResult.isSuccess`, and `UseMutationResult.isError` fields.
+
+To execute the Mutation, call `UseMutationResult.mutate()`. This function executes the Mutation, but does not return the data from the Mutation.
+
+To access the data returned by a Mutation, use the `UseMutationResult.data` field. The data for the `CreateItem` Mutation is of type `CreateItemData`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+```javascript
+export interface CreateItemData {
+  item_insert: Item_Key;
+}
+```
+
+To learn more about the `UseMutationResult` object, see the [TanStack React Query documentation](https://tanstack.com/query/v5/docs/framework/react/reference/useMutation).
+
+### Using `CreateItem`'s Mutation hook function
+
+```javascript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, CreateItemVariables } from '@dataconnect/generated';
+import { useCreateItem } from '@dataconnect/generated/react'
+
+export default function CreateItemComponent() {
+  // Call the Mutation hook function to get a `UseMutationResult` object which holds the state of your Mutation.
+  const mutation = useCreateItem();
+
+  // You can also pass in a `DataConnect` instance to the Mutation hook function.
+  const dataConnect = getDataConnect(connectorConfig);
+  const mutation = useCreateItem(dataConnect);
+
+  // You can also pass in a `useDataConnectMutationOptions` object to the Mutation hook function.
+  const options = {
+    onSuccess: () => { console.log('Mutation succeeded!'); }
+  };
+  const mutation = useCreateItem(options);
+
+  // You can also pass both a `DataConnect` instance and a `useDataConnectMutationOptions` object.
+  const dataConnect = getDataConnect(connectorConfig);
+  const options = {
+    onSuccess: () => { console.log('Mutation succeeded!'); }
+  };
+  const mutation = useCreateItem(dataConnect, options);
+
+  // After calling the Mutation hook function, you must call `UseMutationResult.mutate()` to execute the Mutation.
+  // The `useCreateItem` Mutation requires an argument of type `CreateItemVariables`:
+  const createItemVars: CreateItemVariables = {
+    expectedUid: ..., 
+    title: ..., 
+    description: ..., // optional
+    category: ..., 
+    condition: ..., 
+    estimatedValue: ..., // optional
+    rentalFeePerDay: ..., 
+    photoPaths: ..., 
+  };
+  mutation.mutate(createItemVars);
+  // Variables can be defined inline as well.
+  mutation.mutate({ expectedUid: ..., title: ..., description: ..., category: ..., condition: ..., estimatedValue: ..., rentalFeePerDay: ..., photoPaths: ..., });
+
+  // You can also pass in a `useDataConnectMutationOptions` object to `UseMutationResult.mutate()`.
+  const options = {
+    onSuccess: () => { console.log('Mutation succeeded!'); }
+  };
+  mutation.mutate(createItemVars, options);
+
+  // Then, you can render your component dynamically based on the status of the Mutation.
+  if (mutation.isPending) {
+    return <div>Loading...</div>;
+  }
+
+  if (mutation.isError) {
+    return <div>Error: {mutation.error.message}</div>;
+  }
+
+  // If the Mutation is successful, you can access the data returned using the `UseMutationResult.data` field.
+  if (mutation.isSuccess) {
+    console.log(mutation.data.item_insert);
+  }
+  return <div>Mutation execution {mutation.isSuccess ? 'successful' : 'failed'}!</div>;
+}
+```
+
+## UpdateMyItemPhotos
+You can execute the `UpdateMyItemPhotos` Mutation using the `UseMutationResult` object returned by the following Mutation hook function (which is defined in [dataconnect-generated/react/index.d.ts](./index.d.ts)):
+```javascript
+useUpdateMyItemPhotos(options?: useDataConnectMutationOptions<UpdateMyItemPhotosData, FirebaseError, UpdateMyItemPhotosVariables>): UseDataConnectMutationResult<UpdateMyItemPhotosData, UpdateMyItemPhotosVariables>;
+```
+You can also pass in a `DataConnect` instance to the Mutation hook function.
+```javascript
+useUpdateMyItemPhotos(dc: DataConnect, options?: useDataConnectMutationOptions<UpdateMyItemPhotosData, FirebaseError, UpdateMyItemPhotosVariables>): UseDataConnectMutationResult<UpdateMyItemPhotosData, UpdateMyItemPhotosVariables>;
+```
+
+### Variables
+The `UpdateMyItemPhotos` Mutation requires an argument of type `UpdateMyItemPhotosVariables`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+
+```javascript
+export interface UpdateMyItemPhotosVariables {
+  expectedUid: string;
+  itemId: UUIDString;
+  photoPaths: string[];
+}
+```
+### Return Type
+Recall that calling the `UpdateMyItemPhotos` Mutation hook function returns a `UseMutationResult` object. This object holds the state of your Mutation, including whether the Mutation is loading, has completed, or has succeeded/failed, among other things.
+
+To check the status of a Mutation, use the `UseMutationResult.status` field. You can also check for pending / success / error status using the `UseMutationResult.isPending`, `UseMutationResult.isSuccess`, and `UseMutationResult.isError` fields.
+
+To execute the Mutation, call `UseMutationResult.mutate()`. This function executes the Mutation, but does not return the data from the Mutation.
+
+To access the data returned by a Mutation, use the `UseMutationResult.data` field. The data for the `UpdateMyItemPhotos` Mutation is of type `UpdateMyItemPhotosData`, which is defined in [dataconnect-generated/index.d.ts](../index.d.ts). It has the following fields:
+```javascript
+export interface UpdateMyItemPhotosData {
+  item_update?: Item_Key | null;
+}
+```
+
+To learn more about the `UseMutationResult` object, see the [TanStack React Query documentation](https://tanstack.com/query/v5/docs/framework/react/reference/useMutation).
+
+### Using `UpdateMyItemPhotos`'s Mutation hook function
+
+```javascript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, UpdateMyItemPhotosVariables } from '@dataconnect/generated';
+import { useUpdateMyItemPhotos } from '@dataconnect/generated/react'
+
+export default function UpdateMyItemPhotosComponent() {
+  // Call the Mutation hook function to get a `UseMutationResult` object which holds the state of your Mutation.
+  const mutation = useUpdateMyItemPhotos();
+
+  // You can also pass in a `DataConnect` instance to the Mutation hook function.
+  const dataConnect = getDataConnect(connectorConfig);
+  const mutation = useUpdateMyItemPhotos(dataConnect);
+
+  // You can also pass in a `useDataConnectMutationOptions` object to the Mutation hook function.
+  const options = {
+    onSuccess: () => { console.log('Mutation succeeded!'); }
+  };
+  const mutation = useUpdateMyItemPhotos(options);
+
+  // You can also pass both a `DataConnect` instance and a `useDataConnectMutationOptions` object.
+  const dataConnect = getDataConnect(connectorConfig);
+  const options = {
+    onSuccess: () => { console.log('Mutation succeeded!'); }
+  };
+  const mutation = useUpdateMyItemPhotos(dataConnect, options);
+
+  // After calling the Mutation hook function, you must call `UseMutationResult.mutate()` to execute the Mutation.
+  // The `useUpdateMyItemPhotos` Mutation requires an argument of type `UpdateMyItemPhotosVariables`:
+  const updateMyItemPhotosVars: UpdateMyItemPhotosVariables = {
+    expectedUid: ..., 
+    itemId: ..., 
+    photoPaths: ..., 
+  };
+  mutation.mutate(updateMyItemPhotosVars);
+  // Variables can be defined inline as well.
+  mutation.mutate({ expectedUid: ..., itemId: ..., photoPaths: ..., });
+
+  // You can also pass in a `useDataConnectMutationOptions` object to `UseMutationResult.mutate()`.
+  const options = {
+    onSuccess: () => { console.log('Mutation succeeded!'); }
+  };
+  mutation.mutate(updateMyItemPhotosVars, options);
+
+  // Then, you can render your component dynamically based on the status of the Mutation.
+  if (mutation.isPending) {
+    return <div>Loading...</div>;
+  }
+
+  if (mutation.isError) {
+    return <div>Error: {mutation.error.message}</div>;
+  }
+
+  // If the Mutation is successful, you can access the data returned using the `UseMutationResult.data` field.
+  if (mutation.isSuccess) {
+    console.log(mutation.data.item_update);
   }
   return <div>Mutation execution {mutation.isSuccess ? 'successful' : 'failed'}!</div>;
 }
