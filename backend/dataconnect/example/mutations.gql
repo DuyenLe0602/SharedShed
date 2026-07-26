@@ -47,3 +47,53 @@ mutation UpdateMyProfilePhoto(
     }
   )
 }
+
+mutation CreateItem(
+  $expectedUid: String!
+  $title: String!
+  $description: String
+  $category: ItemCategory!
+  $condition: ItemCondition!
+  $estimatedValue: Float
+  $rentalFeePerDay: Float!
+  $photoPaths: [String!]!
+) @auth(expr: "auth.uid == vars.expectedUid") {
+  item_insert(
+    data: {
+      ownerId_expr: "auth.uid"
+      title: $title
+      description: $description
+      category: $category
+      condition: $condition
+      estimatedValue: $estimatedValue
+      rentalFeePerDay: $rentalFeePerDay
+      photoPaths: $photoPaths
+    }
+  )
+}
+
+mutation UpdateMyItemPhotos(
+  $expectedUid: String!
+  $itemId: UUID!
+  $photoPaths: [String!]!
+) @auth(expr: "auth.uid == vars.expectedUid") {
+  item_update(
+    first: {
+      where: {
+        id: {
+          eq: $itemId
+        }
+        ownerId: {
+          eq_expr: "auth.uid"
+        }
+        deletedAt: {
+          isNull: true
+        }
+      }
+    }
+    data: {
+      photoPaths: $photoPaths
+      updatedAt_expr: "request.time"
+    }
+  )
+}

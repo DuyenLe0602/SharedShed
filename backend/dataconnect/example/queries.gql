@@ -51,3 +51,35 @@ query GetUserProfileById(
     deletedAt
   }
 }
+
+query GetMyItems(
+  $expectedUid: String!
+) @auth(expr: "auth.uid == vars.expectedUid") {
+  items(
+    where: {
+      ownerId: {
+        eq: $expectedUid
+      }
+      deletedAt: {
+        isNull: true
+      }
+    }
+    orderBy: [
+      {
+        createdAt: DESC
+      }
+    ]
+  ) {
+    id
+    title
+    description
+    category
+    condition
+    status
+    estimatedValue
+    rentalFeePerDay
+    photoPaths
+    createdAt
+    updatedAt
+  }
+}
