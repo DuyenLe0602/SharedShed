@@ -1,4 +1,4 @@
-import { auth, dataConnect, storage } from "@/lib/firebase";
+import { auth, dataConnect } from "@/lib/firebase";
 import type {
     CreateItemInput,
     Item,
@@ -16,11 +16,9 @@ import {
 } from "@dataconnect/generated";
 
 import {
-    getDownloadURL,
-    ref,
-    uploadBytes,
-} from "firebase/storage";
-
+    getStorageDownloadUrls,
+    uploadImageFromUri,
+} from "@/services/storage";
 
 function requireCurrentUser() {
     const user = auth.currentUser;
@@ -119,31 +117,6 @@ export async function createCurrentUserItem(
     return itemId;
 }
 
-async function getItemPhotoDownloadUrls(
-    photoPaths: string[],
-): Promise<string[]> {
-    const results = await Promise.all(
-        photoPaths.map(async (photoPath) => {
-            try {
-                return await getDownloadURL(
-                    ref(storage, photoPath),
-                );
-            } catch (cause) {
-                console.warn(
-                    `[ItemPhoto] Could not load ${photoPath}`,
-                    cause,
-                );
-
-                return null;
-            }
-        }),
-    );
-
-    return results.filter(
-        (url): url is string => url !== null,
-    );
-}
-
 export async function getCurrentUserItems():
     Promise<Item[]> {
     const user = requireCurrentUser();
@@ -159,7 +132,7 @@ export async function getCurrentUserItems():
     const items = await Promise.all(
         result.data.items.map(async (item) => {
             const photoUrls =
-                await getItemPhotoDownloadUrls(
+                await getStorageDownloadUrls(
                     item.photoPaths,
                 );
 
@@ -205,30 +178,12 @@ export async function uploadCurrentUserItemPhoto(
 ): Promise<string> {
     const user = requireCurrentUser();
 
-    const response = await fetch(imageUri);
-    const blob = await response.blob();
-
-    const contentType =
-        mimeType ||
-        blob.type ||
-        "image/jpeg";
-
-    if (!contentType.startsWith("image/")) {
-        throw new Error(
-            "The selected file must be an image.",
-        );
-    }
-
     const photoPath =
         `users/${user.uid}/items/${itemId}/photo-0`;
 
-    const snapshot = await uploadBytes(
-        ref(storage, photoPath),
-        blob,
-        {
-            contentType,
-        },
-    );
-
-    return snapshot.ref.fullPath;
+    return uploadImageFromUri({
+        path: photoPath,
+        imageUri,
+        mimeType,
+    });
 }

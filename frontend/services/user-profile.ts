@@ -1,4 +1,4 @@
-import { auth, dataConnect, storage } from "@/lib/firebase";
+import { auth, dataConnect } from "@/lib/firebase";
 import type {
   EditableProfile,
   UserProfile,
@@ -15,10 +15,9 @@ import {
 } from "firebase/auth";
 
 import {
-  getDownloadURL,
-  ref,
-  uploadBytes,
-} from "firebase/storage";
+  getStorageDownloadUrl,
+  uploadImageFromUri,
+} from "@/services/storage";
 
 import {
   checkUsernameAvailability,
@@ -143,21 +142,19 @@ function throwProfileWriteError(error: unknown): never {
   throw new Error("The profile could not be saved.");
 }
 
-export async function getStorageDownloadUrl(
-  storagePath: string | null | undefined,
+async function resolveProfilePhotoUrl(
+  path: string | null | undefined,
 ): Promise<string | null> {
-  if (!storagePath) {
+  if (!path) {
     return null;
   }
 
   try {
-    return getDownloadURL(
-      ref(storage, storagePath),
-    );
-  } catch (error) {
+    return await getStorageDownloadUrl(path);
+  } catch (cause) {
     console.warn(
-      `[ProfilePhoto] Could not resolve ${storagePath}.`,
-      error,
+      `[ProfilePhoto] Could not load ${path}`,
+      cause,
     );
 
     return null;
@@ -170,9 +167,10 @@ async function mapSqlProfile(
   const profilePhotoPath =
     sqlProfile.profilePhotoPath ?? null;
 
-  const photoURL = await getStorageDownloadUrl(
-    profilePhotoPath,
-  );
+  const photoURL =
+    await resolveProfilePhotoUrl(
+      profilePhotoPath,
+    );
 
   return {
     uid: sqlProfile.id,
@@ -180,13 +178,8 @@ async function mapSqlProfile(
     username: sqlProfile.username ?? "",
     bio: sqlProfile.bio,
     location: sqlProfile.location,
-
-    // Stored database value:
     profilePhotoPath,
-
-    // Runtime display value:
     photoURL,
-
     rating: sqlProfile.trustRating ?? null,
     activeListingCount: 0,
     onboardingCompleted:
@@ -541,34 +534,12 @@ export async function uploadCurrentUserAvatar(
 ): Promise<string> {
   const user = requireCurrentUser();
 
-  const response = await fetch(imageUri);
-  const blob = await response.blob();
-
-  const contentType =
-    mimeType ||
-    blob.type ||
-    "image/jpeg";
-
-  if (!contentType.startsWith("image/")) {
-    throw new Error(
-      "The selected file must be an image.",
-    );
-  }
-
-  /*
-   * A stable path means a new avatar replaces the old avatar
-   * rather than creating another stored object.
-   */
-  const avatarPath =
+  const photoPath =
     `users/${user.uid}/profile/avatar`;
 
-  const snapshot = await uploadBytes(
-    ref(storage, avatarPath),
-    blob,
-    {
-      contentType,
-    },
-  );
-
-  return snapshot.ref.fullPath;
+  return uploadImageFromUri({
+    path: photoPath,
+    imageUri,
+    mimeType,
+  });
 }

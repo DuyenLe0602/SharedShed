@@ -1,221 +1,423 @@
-## Repository structure
+# SharedShed
 
-- `frontend/` — Expo and React Native application
-- `backend/` — API, Firebase server integration, and PostgreSQL
-- `locker/` — Raspberry Pi code and physical locker design
-- `docs/` — project-wide documentation
+SharedShed is a community tool-lending application built with React Native, Expo, Firebase, and SQL Connect.
 
-## Running the frontend
+## Project Structure
 
-cd frontend   
-npm install   
-npx expo start   
-
-This prevents developers from running `npm install` in the wrong directory.
-
----
-
-## Running Firebase emulator
-
-firebase emulators:start --only dataconnect
-
-
-
-
-
-
-## Test the Firebase Profile Changes
-
-These changes connect user profiles to Firebase Authentication, Firebase Data Connect, PostgreSQL, and Firebase Storage.
-
-### Install prerequisites
-
-Use the instructions for your operating system.
-
-#### Windows
-
-Open PowerShell as an administrator:
-
-```powershell
-winget install --id Git.Git -e
-winget install --id OpenJS.NodeJS.LTS -e
-winget install --id PostgreSQL.PostgreSQL.17 -e
-npm install -g firebase-tools
+```text
+SharedShed/
+├── frontend/          # Expo application
+├── backend/           # SQL Connect schema and operations
+├── locker/            # Raspberry Pi and locker code
+├── docs/              # Documentation and diagrams
+├── firebase.json
+├── storage.rules
+└── README.md
 ```
 
-Restart PowerShell after installation.
+## Development Setup
 
-#### macOS
+During development:
 
-Open Terminal.
-
-Install Homebrew if it is not already installed:
-
-```bash
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```text
+Firebase Authentication → Cloud
+Firebase Storage        → Cloud
+SQL Connect database    → Local emulator
+Expo application        → Local computer
 ```
 
-Install the prerequisites:
+The SQL Connect emulator must be running before testing login, profiles, or listings.
 
-```bash
-brew install git node@24 postgresql@17
-npm install -g firebase-tools
-```
+## Requirements
 
-Start PostgreSQL:
+Install:
 
-```bash
-brew services start postgresql@17
-```
+* Git
+* Node.js
+* Visual Studio Code
+* Firebase CLI
 
-#### Linux — Ubuntu or Debian
-
-Open a terminal:
-
-```bash
-sudo apt update
-sudo apt install -y git curl postgresql postgresql-contrib
-```
-
-Install NVM and the Node.js LTS version:
-
-```bash
-curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.6/install.sh | bash
-source ~/.bashrc
-nvm install --lts
-```
-
-Install the Firebase CLI:
+Install the Firebase CLI on any operating system:
 
 ```bash
 npm install -g firebase-tools
 ```
 
-Start PostgreSQL:
+Check that everything is installed:
 
 ```bash
-sudo systemctl enable --now postgresql
-```
-
-### Verify the installations
-
-```bash
-git --version
 node --version
 npm --version
 firebase --version
-psql --version
 ```
 
-### Clone the project
+## First-Time Setup
 
-```bash
-git clone <REPOSITORY-URL>
-cd SharedShed
-git switch feature/firebase-data-connect-setup
-```
+### 1. Clone the repository
 
-Replace `<REPOSITORY-URL>` with the GitHub repository URL.
+<table>
+  <thead>
+    <tr>
+      <th>Windows PowerShell</th>
+      <th>macOS / Linux</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <pre><code>git clone &lt;repository-url&gt;
+cd SharedShed</code></pre>
+      </td>
+      <td>
+        <pre><code>git clone &lt;repository-url&gt;
+cd SharedShed</code></pre>
+      </td>
+    </tr>
+  </tbody>
+</table>
 
-### Install project dependencies
+Replace `<repository-url>` with the GitHub repository URL.
 
-```bash
-cd frontend
+### 2. Install frontend dependencies
+
+<table>
+  <thead>
+    <tr>
+      <th>Windows PowerShell</th>
+      <th>macOS / Linux</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <pre><code>cd frontend
 npm install
-cd ..
-```
+cd ..</code></pre>
+      </td>
+      <td>
+        <pre><code>cd frontend
+npm install
+cd ..</code></pre>
+      </td>
+    </tr>
+  </tbody>
+</table>
 
-### Log in to Firebase
+### 3. Connect to Firebase
+
+Run these commands from the repository root:
 
 ```bash
 firebase login
-firebase projects:list
+firebase use sharedshed-a21bd
 ```
 
-The tester must have access to the SharedShed Firebase project.
+The signed-in Google account must have access to the SharedShed Firebase project.
 
-### Start Data Connect
-
-From the repository root:
+### 4. Generate the SQL Connect SDK
 
 ```bash
-firebase emulators:start --only dataconnect
+firebase dataconnect:sdk:generate
+```
+
+The generated SDK is stored in:
+
+```text
+frontend/src/dataconnect-generated/
+```
+
+### 5. Check for TypeScript errors
+
+<table>
+  <thead>
+    <tr>
+      <th>Windows PowerShell</th>
+      <th>macOS / Linux</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <pre><code>cd frontend
+npx tsc --noEmit
+cd ..</code></pre>
+      </td>
+      <td>
+        <pre><code>cd frontend
+npx tsc --noEmit
+cd ..</code></pre>
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+A successful check finishes without displaying TypeScript errors.
+
+---
+
+## Starting the Project
+
+Use two terminals. Start the Firebase emulators before starting Expo.
+
+### Terminal 1: Start Firebase Emulators
+
+Run this command from the repository root.
+
+<table>
+  <thead>
+    <tr>
+      <th>Windows PowerShell</th>
+      <th>macOS / Linux</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <pre><code>cd C:\path\to\SharedShed
+firebase emulators:start</code></pre>
+      </td>
+      <td>
+        <pre><code>cd /path/to/SharedShed
+firebase emulators:start</code></pre>
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+Wait until SQL Connect reports that it is ready.
+
+The local SQL Connect endpoint is normally:
+
+```text
+127.0.0.1:9399
 ```
 
 Leave this terminal running.
 
-### Start Expo
+### Terminal 2: Start Expo
 
-Open a second terminal:
+<table>
+  <thead>
+    <tr>
+      <th>Windows PowerShell</th>
+      <th>macOS / Linux</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <pre><code>cd C:\path\to\SharedShed\frontend
+npx expo start</code></pre>
+      </td>
+      <td>
+        <pre><code>cd /path/to/SharedShed/frontend
+npx expo start</code></pre>
+      </td>
+    </tr>
+  </tbody>
+</table>
 
-```bash
-cd SharedShed/frontend
-npx expo start
+Common Expo commands:
+
+```text
+w    Open the web application
+a    Open Android
+r    Reload the application
 ```
 
-Press `w` to open the web version.
+### Startup Order
 
-### Check TypeScript
+```text
+1. Start the Firebase emulators
+2. Wait for SQL Connect to become ready
+3. Start Expo in a second terminal
+4. Open the application
+```
 
-From the `frontend` directory:
+Login, profiles, and listings may not work when the SQL Connect emulator is not running.
 
-```bash
+---
+
+## SQL Connect Changes
+
+Regenerate the SDK after changing files in:
+
+```text
+backend/dataconnect/schema/
+backend/dataconnect/app/queries.gql
+backend/dataconnect/app/mutations.gql
+backend/dataconnect/app/connector.yaml
+```
+
+### Regenerate and verify
+
+<table>
+  <thead>
+    <tr>
+      <th>Windows PowerShell</th>
+      <th>macOS / Linux</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <pre><code>firebase dataconnect:sdk:generate
+
+cd frontend
 npx tsc --noEmit
+cd ..</code></pre> </td> <td> <pre><code>firebase dataconnect:sdk:generate
+
+cd frontend
+npx tsc --noEmit
+cd ..</code></pre> </td> </tr>
+
+  </tbody>
+</table>
+
+Do not manually edit files in:
+
+```text
+frontend/src/dataconnect-generated/
 ```
 
-No output means there are no TypeScript errors.
+---
 
-### Test the profile workflow
+## (SKIP THIS SECTION FOR NOW TO BE USED IN THE FUTURE) Shared Emulator Data
 
-Use a new test email address.
+A shared seed snapshot gives each teammate the same starting SQL data.
 
-1. Create an account.
-2. Complete profile setup.
-3. Add a profile photo.
-4. Confirm the app opens the home screen.
-5. Open the profile page.
-6. Edit the display name, bio, or location.
-7. Press **Save**.
-8. Confirm the changes appear immediately.
-9. Refresh the page.
-10. Confirm the information and profile photo are still present.
-11. Log out and sign back in.
-12. Confirm profile setup is not shown again.
+The snapshot is copied to each developer's local emulator. Changes are not automatically synchronized between teammates.
 
+### Start with shared seed data
 
+<table>
+  <thead>
+    <tr>
+      <th>Windows PowerShell</th>
+      <th>macOS / Linux</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <pre><code>firebase emulators:start --import backend\dataconnect\seed-data</code></pre>
+      </td>
+      <td>
+        <pre><code>firebase emulators:start --import backend/dataconnect/seed-data</code></pre>
+      </td>
+    </tr>
+  </tbody>
+</table>
 
+### Export a new shared snapshot
 
-## EXPO BOILERPLATE
-# Welcome to your Expo app 👋
+Run this while the emulator is running:
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+<table>
+  <thead>
+    <tr>
+      <th>Windows PowerShell</th>
+      <th>macOS / Linux</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <pre><code>firebase emulators:export --only dataconnect backend\dataconnect\seed-data</code></pre>
+      </td>
+      <td>
+        <pre><code>firebase emulators:export --only dataconnect backend/dataconnect/seed-data</code></pre>
+      </td>
+    </tr>
+  </tbody>
+</table>
 
-## Get started
+Only fake development data should be committed to the repository.
 
-1. Install dependencies
+---
 
-   ```bash
-   npm install
-   ```
+## Common Fixes
 
-2. Start the app
+### Login or listings do not work
 
-   ```bash
-   npx expo start
-   ```
+Confirm that the Firebase emulators are running from the repository root:
 
-In the output, you'll find options to open the app in a
+```bash
+firebase emulators:start
+```
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+Firebase Authentication may succeed while the SQL profile or listing request fails.
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+### App changes do not appear
 
-## Learn more
+Restart Expo with a cleared cache:
 
-To learn more about developing your project with Expo, look at the following resources:
+<table>
+  <thead>
+    <tr>
+      <th>Windows PowerShell</th>
+      <th>macOS / Linux</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <pre><code>cd frontend
+npx expo start --clear</code></pre>
+      </td>
+      <td>
+        <pre><code>cd frontend
+npx expo start --clear</code></pre>
+      </td>
+    </tr>
+  </tbody>
+</table>
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+### TypeScript errors after database changes
+
+<table>
+  <thead>
+    <tr>
+      <th>Windows PowerShell</th>
+      <th>macOS / Linux</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <pre><code>firebase dataconnect:sdk:generate
+
+cd frontend
+npx tsc --noEmit</code></pre> </td> <td> <pre><code>firebase dataconnect:sdk:generate
+
+cd frontend
+npx tsc --noEmit</code></pre> </td> </tr>
+
+  </tbody>
+</table>
+
+### Firebase Storage returns a 403 error
+
+Deploy the latest Storage rules:
+
+```bash
+firebase deploy --only storage --project sharedshed-a21bd
+```
+
+Then check the active rules in:
+
+```text
+Firebase Console → Storage → Rules
+```
+
+---
+
+## Development Notes
+
+* Firebase Authentication and Firebase Storage currently use the shared cloud project.
+* SQL Connect currently uses the local emulator.
+* Local SQL data does not appear in the SQL Connect production dashboard.
+* Images are stored in Firebase Storage.
+* SQL stores image paths instead of image files.
+* Do not manually edit generated SQL Connect SDK files (`frontend/src/dataconnect-generated`).
+* Keep `firebase.json`, `.firebaserc`, and `storage.rules` in the repository root.
