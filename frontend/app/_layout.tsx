@@ -39,6 +39,7 @@ export default function RootLayout() {
           <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="item/[id]" />
+          <Stack.Screen name="conversation/[id]" />
           <Stack.Screen name="profile/edit" />
           <Stack.Screen name="profile/[uid]" />
         </Stack>
