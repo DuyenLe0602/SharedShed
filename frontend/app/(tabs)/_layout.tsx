@@ -55,7 +55,7 @@ export default function TabLayout() {
       />
 
       <Tabs.Screen
-        name="requests"
+        name="request"
         options={{
           title: "Requests",
           tabBarIcon: ({ color, size }) => (

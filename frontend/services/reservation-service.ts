@@ -82,5 +82,80 @@ export function subscribeToIncomingReservations(
     }, 
     (error) => onError(error)
   ); 
-  
+
+}
+
+export async function respondToReservation(
+  reservationId: string,
+  decision: "approved" | "declined"
+) {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error("You must be signed in to manage reservation requests.");
+  }
+
+  const reservationRef = doc(db, "reservations", reservationId);
+
+  await runTransaction(db, async (transaction) => {
+    const reservationSnapshot = await transaction.get(reservationRef);
+
+    if (!reservationSnapshot.exists()) {
+      throw new Error("This reservation no longer exists.");
+    }
+
+    const reservation = {
+      reservationId: reservationSnapshot.id,
+      ...reservationSnapshot.data(),
+    } as Reservation;
+
+    if (reservation.ownerUid !== user.uid) {
+      throw new Error("You cannot manage this reservation.");
+    }
+
+    if (reservation.status !== "pending") {
+      throw new Error("This reservation has already been reviewed.");
+    }
+
+    const listingRef = doc(db, "listings", reservation.listingId);
+    const listingSnapshot = await transaction.get(listingRef);
+
+    if (!listingSnapshot.exists()) {
+      throw new Error("The related listing no longer exists.");
+    }
+
+    const listing = {
+      listingId: listingSnapshot.id,
+      ...listingSnapshot.data(),
+    } as Listing;
+
+    const currentRanges = listing.unavailableDateRanges ?? [];
+
+    if (decision === "approved") {
+      const updatedRanges = currentRanges.map((range) =>
+        range.reservationId === reservationId
+          ? { ...range, status: "approved" as const }
+          : range
+      );
+
+      transaction.update(listingRef, {
+        unavailableDateRanges: updatedRanges,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const updatedRanges = currentRanges.filter(
+        (range) => range.reservationId !== reservationId
+      );
+
+      transaction.update(listingRef, {
+        unavailableDateRanges: updatedRanges,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    transaction.update(reservationRef, {
+      status: decision,
+      updatedAt: serverTimestamp(),
+    });
+  });
 }

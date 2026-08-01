@@ -1,8 +1,17 @@
 import { COLORS } from "@/constants/colors";
 import { useListing } from "@/hooks/useListing";
+import { respondToReservation } from "@/services/reservation-service";
 import type { Reservation } from "@/types/reservation";
 import { Image } from "expo-image";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 type IncomingReservationCardProps = {
   reservation: Reservation;
@@ -12,6 +21,52 @@ export default function IncomingReservationCard({
   reservation,
 }: IncomingReservationCardProps) {
   const { listing, loading, error } = useListing(reservation.listingId);
+
+  const [processing, setProcessing] = useState<"approved" | "declined" | null>(
+    null,
+  );
+
+  const handleResponse = async (decision: "approved" | "declined") => {
+    const actionText = decision === "approved" ? "approve" : "decline";
+
+    Alert.alert(
+      `${decision === "approved" ? "Approve" : "Decline"} request`,
+      `Are you sure you want to ${actionText} this reservation request?`,
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: decision === "approved" ? "Approve" : "Decline",
+          style: decision === "declined" ? "destructive" : "default",
+          onPress: async () => {
+            setProcessing(decision);
+
+            try {
+              await respondToReservation(reservation.reservationId, decision);
+
+              Alert.alert(
+                decision === "approved"
+                  ? "Request approved"
+                  : "Request declined",
+                decision === "approved"
+                  ? "The requested dates will remain unavailable."
+                  : "The requested dates are available again.",
+              );
+            } catch (cause) {
+              Alert.alert(
+                "Could not update request",
+                cause instanceof Error ? cause.message : "Please try again.",
+              );
+            } finally {
+              setProcessing(null);
+            }
+          },
+        },
+      ],
+    );
+  };
 
   if (loading) {
     return (
@@ -80,6 +135,42 @@ export default function IncomingReservationCard({
           </Text>
         </View>
       </View>
+
+      {reservation.status === "pending" && (
+        <View style={styles.actions}>
+          <Pressable
+            style={[
+              styles.actionButton,
+              styles.declineButton,
+              processing !== null && styles.disabledButton,
+            ]}
+            disabled={processing !== null}
+            onPress={() => void handleResponse("declined")}
+          >
+            {processing === "declined" ? (
+              <ActivityIndicator size="small" color={COLORS.white} />
+            ) : (
+              <Text style={styles.declineText}>Decline</Text>
+            )}
+          </Pressable>
+
+          <Pressable
+            style={[
+              styles.actionButton,
+              styles.approveButton,
+              processing !== null && styles.disabledButton,
+            ]}
+            disabled={processing !== null}
+            onPress={() => void handleResponse("approved")}
+          >
+            {processing === "approved" ? (
+              <ActivityIndicator size="small" color={COLORS.background} />
+            ) : (
+              <Text style={styles.approveText}>Approve</Text>
+            )}
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
@@ -159,6 +250,46 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     marginTop: 15,
+  },
+
+  actions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 20,
+  },
+
+  actionButton: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 11,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+
+  declineButton: {
+    borderWidth: 1,
+    borderColor: COLORS.divider,
+    backgroundColor: COLORS.mutedBackground,
+  },
+
+  approveButton: {
+    backgroundColor: COLORS.shedYellow,
+  },
+
+  declineText: {
+    color: COLORS.white,
+    fontSize: 15,
+    fontWeight: "800",
+  },
+
+  approveText: {
+    color: COLORS.background,
+    fontSize: 15,
+    fontWeight: "800",
+  },
+
+  disabledButton: {
+    opacity: 0.6,
   },
 
   error: {
