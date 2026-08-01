@@ -66,3 +66,4 @@ app-example
 #backend
 **/coverage/
 **/.cache/
+.firebase/
