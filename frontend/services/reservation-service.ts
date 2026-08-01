@@ -1,6 +1,7 @@
 import { auth, db } from "@/lib/firebase";
 import type { Listing, UnavailableDateRange } from "@/types/listing";
-import { collection, doc, runTransaction, serverTimestamp } from "firebase/firestore";
+import type { Reservation } from "@/types/reservation";
+import { collection, doc, runTransaction, serverTimestamp, onSnapshot, query, where, type Unsubscribe } from "firebase/firestore";
 
 function rangesOverlap(startA: string, endA: string, startB: string, endB: string) {
   return startA <= endB && endA >= startB;
@@ -40,4 +41,46 @@ export async function requestListingDates(listingId: string, startDate: string, 
     transaction.update(listingRef, { unavailableDateRanges: [...ranges, blockedRange], updatedAt: serverTimestamp() });
   });
   return reservationRef.id;
+}
+
+
+export function subscribeToIncomingReservations(
+  onData: (reservations: Reservation[]) => void, 
+  onError: (error: Error) => void
+): Unsubscribe {
+  const user = auth.currentUser; 
+
+  if(!user){
+    throw new Error(
+      "You must be signed in to view reservation requests."
+    ); 
+  }
+
+  const reservationQuery = query(
+    collection(db, "reservations"), 
+    where("ownerUid", "==", user.uid)
+  ); 
+
+  return onSnapshot(
+    reservationQuery, 
+    (snapshot) => {
+      const reservations = snapshot.docs.map(
+        (item) => 
+        ({
+          reservationId: item.id, 
+          ...item.data(), 
+        }) as Reservation
+      ); 
+
+      reservations.sort(
+        (a,b) => 
+          (b.createdAt?.toMillis?.() ?? 0) -
+          (a.createdAt?.toMillis?.() ?? 0)
+      ); 
+
+      onData(reservations);
+    }, 
+    (error) => onError(error)
+  ); 
+  
 }
