@@ -1,7 +1,5 @@
 -- DESIGN REFERENCE ONLY
 -- Do not execute this file.
--- The deployable database model is defined in:
--- backend/dataconnect/schema/schema.gql
 
 CREATE TYPE "user_role" AS ENUM (
   'member',
