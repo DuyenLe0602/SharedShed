@@ -1,18 +1,18 @@
-import AvailabilityCalendar from "@/components/listings/AvailabilityCalendar";
 import CustomButton from "@/components/CustomButton";
+import AvailabilityCalendar from "@/components/listings/AvailabilityCalendar";
 import ProfileAvatar from "@/components/profile/ProfileAvatar";
-import { listingCategoryLabel, pickupMethodLabel } from "@/constants/listings";
 import { COLORS } from "@/constants/colors";
+import { listingCategoryLabel, pickupMethodLabel } from "@/constants/listings";
 import { useProfileContext } from "@/context/ProfileContext";
 import { useListing } from "@/hooks/useListing";
 import { getOrCreateListingConversation } from "@/services/messaging-service";
 import { requestListingDates } from "@/services/reservation-service";
+import { formatListingPosted } from "@/utils/format-listing-posted";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { formatListingPosted } from "@/utils/format-listing-posted";
 
 export default function ItemDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -25,7 +25,37 @@ export default function ItemDetailsScreen() {
   if (!listing || error) return <View style={styles.center}><Text style={styles.error}>{error || "This listing could not be found."}</Text><Pressable onPress={() => router.back()}><Text style={styles.backText}>Back to Browse</Text></Pressable></View>;
   const ownListing = user?.uid === listing.ownerUid;
   const messageOwner = async () => { setOpeningChat(true); try { const conversationId = await getOrCreateListingConversation(listing); router.push({ pathname: "/conversation/[id]", params: { id: conversationId } } as unknown as Href); } catch (cause) { Alert.alert("Could not open chat", cause instanceof Error ? cause.message : "Please try again."); } finally { setOpeningChat(false); } };
-  const requestDates = async () => { if (!dates?.endDate) return Alert.alert("Choose your dates", "Select a start date and an end date."); setRequesting(true); try { await requestListingDates(listing.listingId, dates.startDate, dates.endDate); setDates(null); Alert.alert("Dates requested", "Your pending request now appears as unavailable while the owner reviews it."); } catch (cause) { Alert.alert("Dates unavailable", cause instanceof Error ? cause.message : "Choose another date range."); } finally { setRequesting(false); } };
+  const requestDates = async () => {
+    if (!dates?.endDate) {
+      return Alert.alert(
+        "Choose your dates",
+        "Select a start date and an end date.",
+      );
+    }
+
+    setRequesting(true);
+
+    try {
+      await requestListingDates(
+        listing.listingId,
+        dates.startDate,
+        dates.endDate,
+      );
+
+      setDates(null);
+
+      router.replace("/request");
+    } catch (cause) {
+      Alert.alert(
+        "Dates unavailable",
+        cause instanceof Error
+          ? cause.message
+          : "Choose another date range.",
+      );
+    } finally {
+      setRequesting(false);
+    }
+  };
   const memberSince = listing.ownerMemberSince?.toDate?.().toLocaleDateString(undefined, { month: "long", year: "numeric" }) ?? "Recently";
   return <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
     <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="arrow-back" size={20} color={COLORS.sharedBlue} /><Text style={styles.backText}>Browse</Text></Pressable>

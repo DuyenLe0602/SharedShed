@@ -18,6 +18,7 @@ type IncomingReservationCardProps = {
   reservation: Reservation;
 };
 
+
 export default function IncomingReservationCard({
   reservation,
 }: IncomingReservationCardProps) {

@@ -71,7 +71,6 @@ export function subscribeToIncomingReservations(
             ...item.data(),
           }) as Reservation
       )
-        .filter((reservation) => reservation.status === "pending");
 
       reservations.sort(
         (a, b) =>
@@ -159,4 +158,44 @@ export async function respondToReservation(
       updatedAt: serverTimestamp(),
     });
   });
+}
+
+export function subscribeToBorrowingReservations(
+  onData: (reservations: Reservation[]) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error(
+      "You must be signed in to view your reservations.",
+    );
+  }
+
+  const reservationQuery = query(
+    collection(db, "reservations"),
+    where("borrowerUid", "==", user.uid),
+  );
+
+  return onSnapshot(
+    reservationQuery,
+    (snapshot) => {
+      const reservations = snapshot.docs.map(
+        (item) =>
+          ({
+            reservationId: item.id,
+            ...item.data(),
+          }) as Reservation,
+      );
+
+      reservations.sort(
+        (a, b) =>
+          (b.createdAt?.toMillis?.() ?? 0) -
+          (a.createdAt?.toMillis?.() ?? 0),
+      );
+
+      onData(reservations);
+    },
+    (error) => onError(error),
+  );
 }

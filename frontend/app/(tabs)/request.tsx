@@ -1,57 +1,142 @@
-import { COLORS } from "@/constants/colors";
-import { useIncomingReservations } from "@/hooks/useIncomingReservations";
+import BorrowingReservationCard from "@/components/reservations/BorrowingReservationCard";
 import IncomingReservationCard from "@/components/reservations/IncomingReservationCard";
+import { COLORS } from "@/constants/colors";
+import { useBorrowingReservations } from "@/hooks/useBorrowingReservations";
+import { useIncomingReservations } from "@/hooks/useIncomingReservations";
+import { useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 
+type ReservationView = "borrowing" | "lending";
+
 export default function RequestsScreen() {
-  const { reservations, loading, error } = useIncomingReservations();
+  const [activeView, setActiveView] =
+    useState<ReservationView>("borrowing");
 
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator color={COLORS.sharedBlue} size="large" />
-      </View>
-    );
-  }
+  const borrowing = useBorrowingReservations();
+  const lending = useIncomingReservations();
 
-  if (error) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.error}>{error}</Text>
-      </View>
-    );
-  }
+  const activeReservations =
+    activeView === "borrowing"
+      ? borrowing.reservations
+      : lending.reservations;
+
+  const loading =
+    activeView === "borrowing"
+      ? borrowing.loading
+      : lending.loading;
+
+  const error =
+    activeView === "borrowing"
+      ? borrowing.error
+      : lending.error;
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Requests</Text>
-      <Text style={styles.subtitle}>Requests for items you have listed</Text>
+      <Text style={styles.title}>Reservations</Text>
 
-      <FlatList
-        data={reservations}
-        keyExtractor={(reservation) => reservation.reservationId}
-        contentContainerStyle={
-          reservations.length === 0 ? styles.emptyList : styles.list
-        }
-        renderItem={({ item }) => (
-          <IncomingReservationCard reservation={item} />
-        )}
-        ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyTitle}>No requests yet</Text>
+      <Text style={styles.subtitle}>
+        {activeView === "borrowing"
+          ? "Items you have requested"
+          : "Requests for items you have listed"}
+      </Text>
 
-            <Text style={styles.emptyText}>
-              When someone requests one of your items, it will appear here.
-            </Text>
-          </View>
-        }
-      />
+      <View style={styles.viewSelector}>
+        <Pressable
+          style={[
+            styles.viewButton,
+            activeView === "borrowing" &&
+            styles.activeViewButton,
+          ]}
+          onPress={() => setActiveView("borrowing")}
+        >
+          <Text
+            style={[
+              styles.viewButtonText,
+              activeView === "borrowing" &&
+              styles.activeViewButtonText,
+            ]}
+          >
+            Borrowing
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={[
+            styles.viewButton,
+            activeView === "lending" &&
+            styles.activeViewButton,
+          ]}
+          onPress={() => setActiveView("lending")}
+        >
+          <Text
+            style={[
+              styles.viewButtonText,
+              activeView === "lending" &&
+              styles.activeViewButtonText,
+            ]}
+          >
+            Lending
+          </Text>
+        </Pressable>
+      </View>
+
+      {loading ? (
+        <View style={styles.listCenter}>
+          <ActivityIndicator
+            color={COLORS.sharedBlue}
+            size="large"
+          />
+        </View>
+      ) : error ? (
+        <View style={styles.listCenter}>
+          <Text style={styles.error}>{error}</Text>
+        </View>
+      ) : (
+        <FlatList
+          data={activeReservations}
+          keyExtractor={(reservation) =>
+            reservation.reservationId
+          }
+          contentContainerStyle={
+            activeReservations.length === 0
+              ? styles.emptyList
+              : styles.list
+          }
+          renderItem={({ item }) =>
+            activeView === "borrowing" ? (
+              <BorrowingReservationCard
+                reservation={item}
+              />
+            ) : (
+              <IncomingReservationCard
+                reservation={item}
+              />
+            )
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyTitle}>
+                {activeView === "borrowing"
+                  ? "No borrowing requests"
+                  : "No incoming requests"}
+              </Text>
+
+              <Text style={styles.emptyText}>
+                {activeView === "borrowing"
+                  ? "Items you request will appear here."
+                  : "When someone requests one of your items, it will appear here."}
+              </Text>
+            </View>
+          }
+        />
+      )}
     </View>
   );
 }
@@ -161,5 +246,41 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     textAlign: "center",
     lineHeight: 21,
+  },
+
+  viewSelector: {
+    flexDirection: "row",
+    backgroundColor: COLORS.inputBackground,
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 20,
+  },
+
+  viewButton: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 10,
+    borderRadius: 9,
+  },
+
+  activeViewButton: {
+    backgroundColor: COLORS.sharedBlue,
+  },
+
+  viewButtonText: {
+    color: COLORS.subtitle,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+
+  activeViewButtonText: {
+    color: COLORS.buttonText,
+  },
+
+  listCenter: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingBottom: 80,
   },
 });
