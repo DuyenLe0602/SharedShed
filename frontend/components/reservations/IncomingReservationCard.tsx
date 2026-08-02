@@ -1,6 +1,6 @@
 import { COLORS } from "@/constants/colors";
 import { useListing } from "@/hooks/useListing";
-import { respondToReservation } from "@/services/reservation-service";
+import { respondToReservation, updateReservationStatus } from "@/services/reservation-service";
 import type { Reservation } from "@/types/reservation";
 import { Image } from "expo-image";
 import { useState } from "react";
@@ -27,6 +27,9 @@ export default function IncomingReservationCard({
   const [processing, setProcessing] = useState<"approved" | "declined" | null>(
     null,
   );
+
+  const [lendingOut, setLendingOut] = useState(false);
+  const [confirmingReturn, setConfirmingReturn] = useState(false);
 
   const handleResponse = async (
     decision: "approved" | "declined",
@@ -104,6 +107,54 @@ export default function IncomingReservationCard({
         },
       ],
     );
+  };
+
+  const handleLendOut = async () => {
+    setLendingOut(true);
+
+    try {
+      await updateReservationStatus(
+        reservation.reservationId,
+        "checked_out",
+      );
+    } catch (cause) {
+      const message =
+        cause instanceof Error
+          ? cause.message
+          : "Please try again.";
+
+      console.error("Could not lend out item:", cause);
+
+      if (Platform.OS !== "web") {
+        Alert.alert("Could not lend out item", message);
+      }
+    } finally {
+      setLendingOut(false);
+    }
+  };
+
+  const handleConfirmReturn = async () => {
+    setConfirmingReturn(true);
+
+    try {
+      await updateReservationStatus(
+        reservation.reservationId,
+        "completed",
+      );
+    } catch (cause) {
+      const message =
+        cause instanceof Error
+          ? cause.message
+          : "Please try again.";
+
+      console.error("Could not confirm return:", cause);
+
+      if (Platform.OS !== "web") {
+        Alert.alert("Could not confirm return", message);
+      }
+    } finally {
+      setConfirmingReturn(false);
+    }
   };
 
   if (loading) {
@@ -209,12 +260,73 @@ export default function IncomingReservationCard({
           </Pressable>
         </View>
       )}
+      {reservation.status === "approved" && (
+        <Pressable
+          style={styles.lendOutButton}
+          disabled={lendingOut}
+          onPress={() => void handleLendOut()}
+        >
+          {lendingOut ? (
+            <ActivityIndicator
+              color={COLORS.buttonText}
+              size="small"
+            />
+          ) : (
+            <Text style={styles.lendOutButtonText}>
+              Lend Out
+            </Text>
+          )}
+        </Pressable>
+      )}
+      {reservation.status === "ready_to_return" && (
+        <Pressable
+          style={styles.confirmReturnButton}
+          disabled={confirmingReturn}
+          onPress={() => void handleConfirmReturn()}
+        >
+          {confirmingReturn ? (
+            <ActivityIndicator
+              color={COLORS.buttonText}
+              size="small"
+            />
+          ) : (
+            <Text style={styles.confirmReturnButtonText}>
+              Confirm Return
+            </Text>
+          )}
+        </Pressable>
+      )}
+
     </View>
   );
 }
 
 function formatStatus(status: Reservation["status"]) {
-  return status.charAt(0).toUpperCase() + status.slice(1);
+  switch (status) {
+    case "pending":
+      return "Pending";
+
+    case "approved":
+      return "Approved";
+
+    case "declined":
+      return "Declined";
+
+    case "checked_out":
+      return "Checked Out";
+
+    case "ready_to_return":
+      return "Ready to Return";
+
+    case "completed":
+      return "Completed";
+
+    case "cancelled":
+      return "Cancelled";
+
+    default:
+      return status;
+  }
 }
 
 const styles = StyleSheet.create({
@@ -340,5 +452,35 @@ const styles = StyleSheet.create({
     fontSize: 11,
     textAlign: "center",
     marginTop: 8,
+  },
+
+  lendOutButton: {
+    backgroundColor: COLORS.sharedBlue,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+    marginTop: 14,
+  },
+
+  lendOutButtonText: {
+    color: COLORS.buttonText,
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  confirmReturnButton: {
+    backgroundColor: COLORS.sharedBlue,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+    marginTop: 14,
+  },
+
+  confirmReturnButtonText: {
+    color: COLORS.buttonText,
+    fontSize: 14,
+    fontWeight: "800",
   },
 });

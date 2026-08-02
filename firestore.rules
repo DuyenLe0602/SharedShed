@@ -162,7 +162,7 @@ service cloud.firestore {
     match /reservations/{reservationId} {
       allow read: if request.auth != null
         && (request.auth.uid == resource.data.ownerUid || request.auth.uid == resource.data.borrowerUid);
-        
+
       allow create: if request.auth != null
         && request.resource.data.keys().hasOnly(['reservationId', 'listingId', 'ownerUid', 'borrowerUid', 'startDate', 'endDate', 'status', 'ratePerDaySnapshot', 'depositSnapshot', 'paymentStatus', 'createdAt', 'updatedAt'])
         && request.resource.data.reservationId == reservationId
@@ -175,11 +175,32 @@ service cloud.firestore {
         && request.resource.data.startDate <= request.resource.data.endDate;
 
       allow update: if request.auth != null
-        && request.auth.uid == resource.data.ownerUid
-        && resource.data.status == 'pending'
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['status', 'updatedAt'])
-        && request.resource.data.status in ['approved', 'declined'];
+        && (
+          (
+            request.auth.uid == resource.data.ownerUid
+            && (
+              (
+                resource.data.status == 'pending'
+                && request.resource.data.status in ['approved', 'declined']
+              )
+              || (
+                resource.data.status == 'approved'
+                && request.resource.data.status == 'checked_out'
+              )
+              || (
+                resource.data.status == 'ready_to_return'
+                && request.resource.data.status == 'completed'
+              )
+            )
+          )
+          || (
+            request.auth.uid == resource.data.borrowerUid
+            && resource.data.status == 'checked_out'
+            && request.resource.data.status == 'ready_to_return'
+          )
+        );
 
       allow delete: if false;
     }

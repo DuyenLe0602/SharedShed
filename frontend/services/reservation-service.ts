@@ -1,7 +1,7 @@
 import { auth, db } from "@/lib/firebase";
 import type { Listing, UnavailableDateRange } from "@/types/listing";
-import type { Reservation } from "@/types/reservation";
-import { collection, doc, onSnapshot, query, runTransaction, serverTimestamp, where, type Unsubscribe } from "firebase/firestore";
+import type { Reservation, ReservationStatus } from "@/types/reservation";
+import { collection, doc, onSnapshot, query, runTransaction, serverTimestamp, updateDoc, where, type Unsubscribe } from "firebase/firestore";
 
 function rangesOverlap(startA: string, endA: string, startB: string, endB: string) {
   return startA <= endB && endA >= startB;
@@ -157,6 +157,30 @@ export async function respondToReservation(
       status: decision,
       updatedAt: serverTimestamp(),
     });
+  });
+}
+
+export async function updateReservationStatus(
+  reservationId: string,
+  status: ReservationStatus,
+): Promise<void> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error(
+      "You must be signed in to update a reservation.",
+    );
+  }
+
+  const reservationRef = doc(
+    db,
+    "reservations",
+    reservationId,
+  );
+
+  await updateDoc(reservationRef, {
+    status,
+    updatedAt: serverTimestamp(),
   });
 }
 

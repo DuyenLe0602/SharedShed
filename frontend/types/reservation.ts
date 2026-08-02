@@ -1,6 +1,13 @@
 import type { Timestamp } from "firebase/firestore";
 
-export type ReservationStatus = "pending" | "approved" | "declined" | "cancelled" | "completed";
+export type ReservationStatus =
+  | "pending"
+  | "approved"
+  | "declined"
+  | "checked_out"
+  | "ready_to_return"
+  | "cancelled"
+  | "completed";
 
 export type Reservation = {
   reservationId: string;
