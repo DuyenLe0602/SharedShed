@@ -162,6 +162,7 @@ service cloud.firestore {
     match /reservations/{reservationId} {
       allow read: if request.auth != null
         && (request.auth.uid == resource.data.ownerUid || request.auth.uid == resource.data.borrowerUid);
+        
       allow create: if request.auth != null
         && request.resource.data.keys().hasOnly(['reservationId', 'listingId', 'ownerUid', 'borrowerUid', 'startDate', 'endDate', 'status', 'ratePerDaySnapshot', 'depositSnapshot', 'paymentStatus', 'createdAt', 'updatedAt'])
         && request.resource.data.reservationId == reservationId
@@ -172,7 +173,15 @@ service cloud.firestore {
         && request.resource.data.startDate is string
         && request.resource.data.endDate is string
         && request.resource.data.startDate <= request.resource.data.endDate;
-      allow update, delete: if false;
+
+      allow update: if request.auth != null
+        && request.auth.uid == resource.data.ownerUid
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in ['approved', 'declined'];
+
+      allow delete: if false;
     }
 
     match /reviews/{reviewId} {

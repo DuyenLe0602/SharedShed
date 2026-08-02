@@ -7,6 +7,7 @@ import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -26,8 +27,33 @@ export default function IncomingReservationCard({
     null,
   );
 
-  const handleResponse = async (decision: "approved" | "declined") => {
-    const actionText = decision === "approved" ? "approve" : "decline";
+  const handleResponse = async (
+    decision: "approved" | "declined",
+  ) => {
+    const actionText =
+      decision === "approved" ? "approve" : "decline";
+
+    // Allows web to approve and deny requests for testing
+    // Does not go through standard checks, for testing only
+    if (Platform.OS === "web") {
+      setProcessing(decision);
+
+      try {
+        await respondToReservation(
+          reservation.reservationId,
+          decision,
+        );
+      } catch (cause) {
+        console.error(
+          "Could not update request:",
+          cause,
+        );
+      } finally {
+        setProcessing(null);
+      }
+
+      return;
+    }
 
     Alert.alert(
       `${decision === "approved" ? "Approve" : "Decline"} request`,
@@ -38,13 +64,22 @@ export default function IncomingReservationCard({
           style: "cancel",
         },
         {
-          text: decision === "approved" ? "Approve" : "Decline",
-          style: decision === "declined" ? "destructive" : "default",
+          text:
+            decision === "approved"
+              ? "Approve"
+              : "Decline",
+          style:
+            decision === "declined"
+              ? "destructive"
+              : "default",
           onPress: async () => {
             setProcessing(decision);
 
             try {
-              await respondToReservation(reservation.reservationId, decision);
+              await respondToReservation(
+                reservation.reservationId,
+                decision,
+              );
 
               Alert.alert(
                 decision === "approved"
@@ -57,7 +92,9 @@ export default function IncomingReservationCard({
             } catch (cause) {
               Alert.alert(
                 "Could not update request",
-                cause instanceof Error ? cause.message : "Please try again.",
+                cause instanceof Error
+                  ? cause.message
+                  : "Please try again.",
               );
             } finally {
               setProcessing(null);
