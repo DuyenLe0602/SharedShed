@@ -1,17 +1,40 @@
+## Current Workflow
+
+1. The lender lists an item.
+
+2. The borrower selects the item from the Browse tab and submits a request for specific dates.
+
+3. The lender reviews the request in the Reservations tab under the Lending section and approves or declines it.
+
+4. When the lender hands the item over to the borrower, the lender presses **Lend Out** in the Lending section.
+
+5. When the borrower is finished with the item, the borrower presses **Ready to Return** in the Borrowing section.
+
+6. After the lender receives the returned item, the lender presses **Confirm Return** in the Lending section.
+
+Steps 4 and 6 represent the Item Condition "check out/check in" where the users take pictures of the items for record purposes and disputes that will be implemented in the future. 
+
 ## Repository structure
 
-- `frontend/` — Expo and React Native application
-- `backend/` — API, Firebase server integration, and PostgreSQL
-- `locker/` — Raspberry Pi code and physical locker design
-- `docs/` — project-wide documentation
+- `frontend/` — Expo application and Firebase client integration
+- `locker/` — Raspberry Pi and smart-locker software
+- `docs/` — architecture, database references, and project documentation
 
 ## Running the frontend
-
+```
 cd frontend
 npm install
 npx expo start
+```
 
 This prevents developers from running `npm install` in the wrong directory.
+
+If there is an issue with the Expo Go app timing out on your phone after scanning the QR code try the following instead:
+
+```
+cd frontend
+npx expo start --tunnel --clear
+```
 
 ---
 

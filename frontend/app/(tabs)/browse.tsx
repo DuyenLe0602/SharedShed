@@ -1,95 +1,27 @@
+import ListingCard from "@/components/listings/ListingCard";
+import { LISTING_CATEGORIES, listingCategoryLabel } from "@/constants/listings";
 import { COLORS } from "@/constants/colors";
-import { CATALOG_CATEGORIES, CatalogCategory, CatalogItem, getCatalogItems } from "@/lib/catalog";
+import { useListings } from "@/hooks/useListings";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Href, router } from "expo-router";
+import { router } from "expo-router";
 import { useMemo, useState } from "react";
-import { FlatList, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
+const categories = [{ value: "all", label: "All" }, ...LISTING_CATEGORIES] as const;
 export default function BrowseScreen() {
+  const { listings, loading, error } = useListings();
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<CatalogCategory>("All");
-  const items = useMemo(() => getCatalogItems(), []);
-  const filteredItems = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
-      const matchesCategory = selectedCategory === "All" || item.category === selectedCategory;
-      const matchesSearch = !query || item.title.toLowerCase().includes(query) || item.category.toLowerCase().includes(query);
-      return matchesCategory && matchesSearch;
-    });
-  }, [items, searchQuery, selectedCategory]);
-
-  const renderItem = ({ item }: { item: CatalogItem }) => (
-    <Pressable accessibilityLabel={`View details for ${item.title}`} accessibilityRole="button" onPress={() => router.push({ pathname: "/item/[id]", params: { id: item.id } } as unknown as Href)} style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}>
-      <Image source={{ uri: item.imageUrl }} style={styles.itemImage} />
-      <View style={styles.cardContent}>
-        <View style={styles.cardHeader}>
-          <Text numberOfLines={1} style={styles.itemTitle}>{item.title}</Text>
-          <View style={[styles.availabilityBadge, item.availability === "Available" ? styles.availableBadge : styles.unavailableBadge]}>
-            <Text style={[styles.availabilityText, item.availability === "Available" ? styles.availableText : styles.unavailableText]}>{item.availability}</Text>
-          </View>
-        </View>
-        <Text style={styles.category}>{item.category}</Text>
-        <Text style={styles.condition}>Condition: {item.condition}</Text>
-      </View>
-      <Ionicons name="chevron-forward" size={20} color={COLORS.subtitle} />
-    </Pressable>
-  );
-
-  return <View style={styles.container}>
-    <FlatList
-      data={filteredItems}
-      keyExtractor={(item) => item.id}
-      renderItem={renderItem}
-      contentContainerStyle={styles.listContent}
-      showsVerticalScrollIndicator={false}
-      ListHeaderComponent={<>
-        <Text style={styles.title}>Browse Items</Text>
-        <Text style={styles.subtitle}>Find useful things shared by your community.</Text>
-        <View style={styles.searchContainer}>
-          <Ionicons name="search" size={20} color={COLORS.subtitle} />
-          <TextInput accessibilityLabel="Search items" autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" onChangeText={setSearchQuery} placeholder="Search items or categories" placeholderTextColor={COLORS.subtitle} returnKeyType="search" style={styles.searchInput} value={searchQuery} />
-        </View>
-        <ScrollView contentContainerStyle={styles.chipList} horizontal showsHorizontalScrollIndicator={false}>
-          {CATALOG_CATEGORIES.map((category) => {
-            const isSelected = category === selectedCategory;
-            return <Pressable accessibilityRole="button" accessibilityState={{ selected: isSelected }} key={category} onPress={() => setSelectedCategory(category)} style={[styles.chip, isSelected && styles.chipSelected]}>
-              <Text style={[styles.chipText, isSelected && styles.chipTextSelected]}>{category}</Text>
-            </Pressable>;
-          })}
-        </ScrollView>
-        <Text style={styles.resultsText}>{filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}</Text>
-      </>}
-      ListEmptyComponent={<Text style={styles.emptyText}>No shared items match your search.</Text>}
-    />
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const filtered = useMemo(() => {
+    const search = searchQuery.trim().toLowerCase();
+    return listings.filter((listing) => (selectedCategory === "all" || listing.category === selectedCategory) && (!search || listing.title.toLowerCase().includes(search) || listingCategoryLabel(listing.category).toLowerCase().includes(search) || listing.description.toLowerCase().includes(search)));
+  }, [listings, searchQuery, selectedCategory]);
+  return <View style={styles.container}><FlatList data={filtered} keyExtractor={(item) => item.listingId} renderItem={({ item }) => <ListingCard listing={item} onPress={() => router.push({ pathname: "/item/[id]", params: { id: item.listingId } })} />} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}
+    ListHeaderComponent={<><Text style={styles.title}>Browse Items</Text><Text style={styles.subtitle}>Find useful things shared by your community.</Text><View style={styles.search}><Ionicons name="search" size={20} color={COLORS.subtitle} /><TextInput value={searchQuery} onChangeText={setSearchQuery} placeholder="Search items or categories" placeholderTextColor={COLORS.subtitle} style={styles.searchInput} /></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>{categories.map((category) => <Pressable key={category.value} onPress={() => setSelectedCategory(category.value)} style={[styles.chip, selectedCategory === category.value && styles.selectedChip]}><Text style={[styles.chipText, selectedCategory === category.value && styles.selectedChipText]}>{category.label}</Text></Pressable>)}</ScrollView><Text style={styles.count}>{filtered.length} {filtered.length === 1 ? "listing" : "listings"}</Text>{error && <Text style={styles.error}>{error}</Text>}</>}
+    ListEmptyComponent={loading ? <ActivityIndicator color={COLORS.sharedBlue} size="large" style={styles.loader} /> : <View style={styles.empty}><Ionicons name="search-outline" size={34} color={COLORS.subtitle} /><Text style={styles.emptyTitle}>No listings found</Text><Text style={styles.emptyText}>Try another search or be the first to share an item.</Text></View>} />
   </View>;
 }
 
 const styles = StyleSheet.create({
-  container: { backgroundColor: COLORS.background, flex: 1 },
-  listContent: { padding: 24, paddingBottom: 32, paddingTop: 64 },
-  title: { color: COLORS.white, fontSize: 30, fontWeight: "bold" },
-  subtitle: { color: COLORS.subtitle, fontSize: 16, lineHeight: 22, marginTop: 8 },
-  searchContainer: { alignItems: "center", backgroundColor: COLORS.inputBackground, borderColor: COLORS.inputBorder, borderRadius: 12, borderWidth: 1, flexDirection: "row", marginTop: 24, paddingHorizontal: 14 },
-  searchInput: { color: COLORS.white, flex: 1, fontSize: 16, paddingHorizontal: 10, paddingVertical: 14 },
-  chipList: { gap: 10, paddingVertical: 18 },
-  chip: { borderColor: COLORS.inputBorder, borderRadius: 18, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 8 },
-  chipSelected: { backgroundColor: COLORS.sharedBlue, borderColor: COLORS.sharedBlue },
-  chipText: { color: COLORS.subtitle, fontSize: 14, fontWeight: "600" },
-  chipTextSelected: { color: COLORS.buttonText },
-  resultsText: { color: COLORS.subtitle, fontSize: 14, marginBottom: 12 },
-  card: { alignItems: "center", backgroundColor: COLORS.inputBackground, borderColor: COLORS.inputBorder, borderRadius: 16, borderWidth: 1, flexDirection: "row", marginBottom: 12, overflow: "hidden", paddingRight: 12 },
-  cardPressed: { opacity: 0.78 },
-  itemImage: { height: 100, width: 100 },
-  cardContent: { flex: 1, paddingHorizontal: 14, paddingVertical: 12 },
-  cardHeader: { alignItems: "flex-start", flexDirection: "row", gap: 8, justifyContent: "space-between" },
-  itemTitle: { color: COLORS.white, flex: 1, fontSize: 16, fontWeight: "700" },
-  category: { color: COLORS.sharedBlue, fontSize: 14, marginTop: 7 },
-  condition: { color: COLORS.subtitle, fontSize: 13, marginTop: 5 },
-  availabilityBadge: { borderRadius: 10, paddingHorizontal: 7, paddingVertical: 3 },
-  availableBadge: { backgroundColor: "#183A25" },
-  unavailableBadge: { backgroundColor: "#3A2020" },
-  availabilityText: { fontSize: 10, fontWeight: "700" },
-  availableText: { color: COLORS.success },
-  unavailableText: { color: COLORS.danger },
-  emptyText: { color: COLORS.subtitle, fontSize: 16, paddingTop: 32, textAlign: "center" },
+  container: { flex: 1, backgroundColor: COLORS.background }, listContent: { padding: 24, paddingTop: 62, paddingBottom: 40 }, title: { color: COLORS.white, fontSize: 30, fontWeight: "800" }, subtitle: { color: COLORS.subtitle, fontSize: 15, marginTop: 7 }, search: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: COLORS.inputBorder, backgroundColor: COLORS.inputBackground, borderRadius: 12, paddingHorizontal: 14, marginTop: 23 }, searchInput: { flex: 1, color: COLORS.white, fontSize: 15, padding: 14 }, chips: { gap: 9, paddingVertical: 17 }, chip: { borderWidth: 1, borderColor: COLORS.inputBorder, borderRadius: 18, paddingHorizontal: 13, paddingVertical: 8 }, selectedChip: { backgroundColor: COLORS.sharedBlue, borderColor: COLORS.sharedBlue }, chipText: { color: COLORS.subtitle, fontWeight: "600" }, selectedChipText: { color: COLORS.buttonText }, count: { color: COLORS.subtitle, fontSize: 13, marginBottom: 12 }, error: { color: COLORS.danger, marginBottom: 12 }, loader: { marginTop: 45 }, empty: { alignItems: "center", paddingTop: 42 }, emptyTitle: { color: COLORS.white, fontSize: 17, fontWeight: "700", marginTop: 12 }, emptyText: { color: COLORS.subtitle, textAlign: "center", marginTop: 5, lineHeight: 20 },
 });
