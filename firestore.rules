@@ -1,8 +1,11 @@
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
+
     function signedInAs(uid) {
-      return request.auth != null && request.auth.uid == uid;
+      return request.auth != null
+        && request.auth.uid == uid;
     }
 
     function validUsername(username) {
@@ -13,7 +16,9 @@ service cloud.firestore {
     }
 
     function usernameReservedByUser(username, uid) {
-      return getAfter(/databases/$(database)/documents/usernames/$(username)).data.uid == uid;
+      return getAfter(
+        /databases/$(database)/documents/usernames/$(username)
+      ).data.uid == uid;
     }
 
     function validEditableProfile(data) {
@@ -25,185 +30,844 @@ service cloud.firestore {
         && data.location is string
         && data.location.size() <= 80
         && data.onboardingCompleted is bool
-        && (data.username == null || validUsername(data.username))
-        && (!data.onboardingCompleted || validUsername(data.username));
+        && (
+          data.username == null
+          || validUsername(data.username)
+        )
+        && (
+          !data.onboardingCompleted
+          || validUsername(data.username)
+        );
     }
 
+
+    // =========================================================
+    // USERS
+    // =========================================================
+
     match /users/{uid} {
+
       allow read: if request.auth != null;
+
       allow create: if signedInAs(uid)
         && request.resource.data.uid == uid
-        && request.resource.data.keys().hasOnly(['uid', 'displayName', 'username', 'bio', 'location', 'photoURL', 'rating', 'activeListingCount', 'onboardingCompleted', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'username',
+          'bio',
+          'location',
+          'photoURL',
+          'rating',
+          'activeListingCount',
+          'onboardingCompleted',
+          'createdAt',
+          'updatedAt'
+        ])
         && validEditableProfile(request.resource.data)
         && request.resource.data.rating == null
         && request.resource.data.activeListingCount == 0
         && request.resource.data.createdAt is timestamp
-        && (request.resource.data.username == null || usernameReservedByUser(request.resource.data.username, uid));
-      allow update: if signedInAs(uid)
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['displayName', 'username', 'bio', 'location', 'photoURL', 'onboardingCompleted', 'updatedAt'])
-        && validEditableProfile(request.resource.data)
-        && (request.resource.data.username == null || usernameReservedByUser(request.resource.data.username, uid))
-        && (resource.data.username == null
-          || request.resource.data.username == resource.data.username
-          || !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username)));
-      allow delete: if false;
-    }
-
-    match /usernames/{username} {
-      allow get: if true;
-      allow list: if false;
-      allow create, update: if signedInAs(request.resource.data.uid)
-        && validUsername(username)
-        && request.resource.data.keys().hasOnly(['uid', 'updatedAt'])
-        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == username;
-      allow delete: if signedInAs(resource.data.uid)
-        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username != username;
-    }
-
-    function validListing(data, listingId, uid) {
-      return data.listingId == listingId
-        && data.ownerUid == uid
-        && data.title is string && data.title.size() >= 3 && data.title.size() <= 80
-        && data.description is string && data.description.size() >= 10 && data.description.size() <= 1000
-        && data.category is string
-        && data.condition in ['New', 'Like New', 'Good', 'Fair', 'Poor']
-        && data.ratePerDay is number && data.ratePerDay > 0
-        && (data.deposit == null || (data.deposit is number && data.deposit >= 0))
-        && data.pickupMethod == 'in_person'
-        && data.imageUrls is list && data.imageUrls.size() >= 1 && data.imageUrls.size() <= 5
-        && data.unavailableDateRanges is list
-        && data.status in ['available', 'paused', 'reserved', 'archived'];
-    }
-
-    function appendsMatchingReservation(listingId) {
-      let oldSize = resource.data.unavailableDateRanges.size();
-      let newRanges = request.resource.data.unavailableDateRanges;
-      let newRange = newRanges[oldSize];
-      let reservation = getAfter(/databases/$(database)/documents/reservations/$(newRange.reservationId));
-      return newRanges.size() == oldSize + 1
-        && newRanges.removeAll([newRange]) == resource.data.unavailableDateRanges
-        && newRange.status == 'pending'
-        && newRange.startDate is string
-        && newRange.endDate is string
-        && newRange.startDate <= newRange.endDate
-        && reservation.data.listingId == listingId
-        && reservation.data.borrowerUid == request.auth.uid
-        && reservation.data.ownerUid == resource.data.ownerUid
-        && reservation.data.startDate == newRange.startDate
-        && reservation.data.endDate == newRange.endDate;
-    }
-
-    match /listings/{listingId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null
-        && validListing(request.resource.data, listingId, request.auth.uid)
-        && request.resource.data.keys().hasOnly(['listingId', 'ownerUid', 'ownerUsername', 'ownerDisplayName', 'ownerProfilePhoto', 'ownerRating', 'ownerReviewCount', 'ownerMemberSince', 'title', 'description', 'category', 'condition', 'ratePerDay', 'deposit', 'pickupMethod', 'imageUrls', 'unavailableDateRanges', 'createdAt', 'updatedAt', 'status', 'averageRating', 'reviewCount'])
-        && request.resource.data.ownerUsername is string
-        && request.resource.data.ownerDisplayName is string
-        && request.resource.data.ownerUsername == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.username
-        && request.resource.data.ownerDisplayName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.displayName
-        && request.resource.data.ownerProfilePhoto == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.photoURL
-        && request.resource.data.ownerRating == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.rating
-        && request.resource.data.ownerMemberSince == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.createdAt
-        && request.resource.data.unavailableDateRanges.size() == 0
-        && request.resource.data.status == 'available'
-        && request.resource.data.averageRating == null
-        && request.resource.data.reviewCount == 0;
-      allow update: if request.auth != null && (
-        (request.auth.uid == resource.data.ownerUid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'category', 'condition', 'ratePerDay', 'deposit', 'pickupMethod', 'imageUrls', 'unavailableDateRanges', 'status', 'updatedAt'])
-          && validListing(request.resource.data, listingId, resource.data.ownerUid)
-          && request.resource.data.ownerUid == resource.data.ownerUid
-          && request.resource.data.listingId == resource.data.listingId
-          && request.resource.data.createdAt == resource.data.createdAt)
-        || (request.auth.uid != resource.data.ownerUid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['unavailableDateRanges', 'updatedAt'])
-          && appendsMatchingReservation(listingId))
-      );
-      allow delete: if false;
-    }
-
-    match /conversations/{conversationId} {
-      allow get: if request.auth != null && (
-        !exists(/databases/$(database)/documents/conversations/$(conversationId))
-        || request.auth.uid in resource.data.participantUids
-      );
-      allow list: if false;
-      allow create: if request.auth != null
-        && request.resource.data.keys().hasOnly(['conversationId', 'listingId', 'listingTitle', 'listingImageUrl', 'participantUids', 'ownerUid', 'borrowerUid', 'lastMessageText', 'lastMessageAt', 'createdAt', 'updatedAt'])
-        && request.resource.data.conversationId == conversationId
-        && request.resource.data.borrowerUid == request.auth.uid
-        && request.resource.data.borrowerUid != request.resource.data.ownerUid
-        && request.resource.data.ownerUid == get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ownerUid
-        && request.resource.data.participantUids.size() == 2
-        && request.resource.data.participantUids.hasAll([request.auth.uid, request.resource.data.ownerUid]);
-      allow update: if request.auth != null
-        && request.auth.uid in resource.data.participantUids
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessageText', 'lastMessageAt', 'updatedAt']);
-      allow delete: if false;
-
-      match /messages/{messageId} {
-        allow read: if request.auth != null
-          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
-        allow create: if request.auth != null
-          && request.resource.data.keys().hasOnly(['conversationId', 'senderUid', 'type', 'text', 'imageUrl', 'createdAt', 'readBy'])
-          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
-          && request.resource.data.senderUid == request.auth.uid
-          && request.resource.data.conversationId == conversationId
-          && request.resource.data.type == 'text'
-          && request.resource.data.text is string
-          && request.resource.data.text.size() >= 1
-          && request.resource.data.text.size() <= 2000;
-        allow update, delete: if false;
-      }
-    }
-
-    match /reservations/{reservationId} {
-      allow read: if request.auth != null
-        && (request.auth.uid == resource.data.ownerUid || request.auth.uid == resource.data.borrowerUid);
-
-      allow create: if request.auth != null
-        && request.resource.data.keys().hasOnly(['reservationId', 'listingId', 'ownerUid', 'borrowerUid', 'startDate', 'endDate', 'status', 'ratePerDaySnapshot', 'depositSnapshot', 'paymentStatus', 'createdAt', 'updatedAt'])
-        && request.resource.data.reservationId == reservationId
-        && request.resource.data.borrowerUid == request.auth.uid
-        && request.resource.data.borrowerUid != request.resource.data.ownerUid
-        && request.resource.data.ownerUid == getAfter(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ownerUid
-        && request.resource.data.status == 'pending'
-        && request.resource.data.startDate is string
-        && request.resource.data.endDate is string
-        && request.resource.data.startDate <= request.resource.data.endDate;
-
-      allow update: if request.auth != null
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['status', 'updatedAt'])
         && (
-          (
-            request.auth.uid == resource.data.ownerUid
-            && (
-              (
-                resource.data.status == 'pending'
-                && request.resource.data.status in ['approved', 'declined']
-              )
-              || (
-                resource.data.status == 'approved'
-                && request.resource.data.status == 'checked_out'
-              )
-              || (
-                resource.data.status == 'ready_to_return'
-                && request.resource.data.status == 'completed'
-              )
-            )
+          request.resource.data.username == null
+          || usernameReservedByUser(
+            request.resource.data.username,
+            uid
           )
-          || (
-            request.auth.uid == resource.data.borrowerUid
-            && resource.data.status == 'checked_out'
-            && request.resource.data.status == 'ready_to_return'
+        );
+
+      allow update: if signedInAs(uid)
+        && request.resource.data
+          .diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'displayName',
+            'username',
+            'bio',
+            'location',
+            'photoURL',
+            'onboardingCompleted',
+            'updatedAt'
+          ])
+        && validEditableProfile(request.resource.data)
+        && (
+          request.resource.data.username == null
+          || usernameReservedByUser(
+            request.resource.data.username,
+            uid
+          )
+        )
+        && (
+          resource.data.username == null
+          || request.resource.data.username == resource.data.username
+          || !existsAfter(
+            /databases/$(database)/documents/usernames/$(resource.data.username)
           )
         );
 
       allow delete: if false;
     }
+
+
+    // =========================================================
+    // USERNAMES
+    // =========================================================
+
+    match /usernames/{username} {
+
+      allow get: if true;
+
+      allow list: if false;
+
+      allow create, update: if signedInAs(
+        request.resource.data.uid
+      )
+        && validUsername(username)
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'updatedAt'
+        ])
+        && getAfter(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.username == username;
+
+      allow delete: if signedInAs(resource.data.uid)
+        && getAfter(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.username != username;
+    }
+
+
+    // =========================================================
+    // LISTING VALIDATION
+    // =========================================================
+
+    function validListing(data, listingId, uid) {
+      return data.listingId == listingId
+        && data.ownerUid == uid
+
+        && data.title is string
+        && data.title.size() >= 3
+        && data.title.size() <= 80
+
+        && data.description is string
+        && data.description.size() >= 10
+        && data.description.size() <= 1000
+
+        && data.category is string
+
+        && data.condition in [
+          'New',
+          'Like New',
+          'Good',
+          'Fair',
+          'Poor'
+        ]
+
+        && data.ratePerDay is number
+        && data.ratePerDay > 0
+
+        && (
+          data.deposit == null
+          || (
+            data.deposit is number
+            && data.deposit >= 0
+          )
+        )
+
+        // Lender chooses whether the listing
+        // requires use of the smart locker.
+        && data.lockerOnly is bool
+
+        && data.imageUrls is list
+        && data.imageUrls.size() >= 1
+        && data.imageUrls.size() <= 5
+
+        && data.unavailableDateRanges is list
+
+        && data.status in [
+          'available',
+          'paused',
+          'reserved',
+          'archived'
+        ];
+    }
+
+
+    function appendsMatchingReservation(listingId) {
+
+      let oldSize =
+        resource.data.unavailableDateRanges.size();
+
+      let newRanges =
+        request.resource.data.unavailableDateRanges;
+
+      let newRange =
+        newRanges[oldSize];
+
+      let reservation =
+        getAfter(
+          /databases/$(database)/documents/reservations/$(newRange.reservationId)
+        );
+
+      return newRanges.size() == oldSize + 1
+
+        && newRanges.removeAll([
+          newRange
+        ]) == resource.data.unavailableDateRanges
+
+        && newRange.status == 'pending'
+
+        && newRange.startDate is string
+        && newRange.endDate is string
+
+        && newRange.startDate <= newRange.endDate
+
+        && reservation.data.listingId == listingId
+
+        && reservation.data.borrowerUid ==
+          request.auth.uid
+
+        && reservation.data.ownerUid ==
+          resource.data.ownerUid
+
+        && reservation.data.startDate ==
+          newRange.startDate
+
+        && reservation.data.endDate ==
+          newRange.endDate;
+    }
+
+
+    // =========================================================
+    // LISTINGS
+    // =========================================================
+
+    match /listings/{listingId} {
+
+      allow read: if request.auth != null;
+
+      allow create: if request.auth != null
+
+        && validListing(
+          request.resource.data,
+          listingId,
+          request.auth.uid
+        )
+
+        && request.resource.data.keys().hasOnly([
+          'listingId',
+          'ownerUid',
+          'ownerUsername',
+          'ownerDisplayName',
+          'ownerProfilePhoto',
+          'ownerRating',
+          'ownerReviewCount',
+          'ownerMemberSince',
+          'title',
+          'description',
+          'category',
+          'condition',
+          'ratePerDay',
+          'deposit',
+          'lockerOnly',
+          'imageUrls',
+          'unavailableDateRanges',
+          'createdAt',
+          'updatedAt',
+          'status',
+          'averageRating',
+          'reviewCount'
+        ])
+
+        && request.resource.data.ownerUsername is string
+
+        && request.resource.data.ownerDisplayName is string
+
+        && request.resource.data.ownerUsername ==
+          get(
+            /databases/$(database)/documents/users/$(request.auth.uid)
+          ).data.username
+
+        && request.resource.data.ownerDisplayName ==
+          get(
+            /databases/$(database)/documents/users/$(request.auth.uid)
+          ).data.displayName
+
+        && request.resource.data.ownerProfilePhoto ==
+          get(
+            /databases/$(database)/documents/users/$(request.auth.uid)
+          ).data.photoURL
+
+        && request.resource.data.ownerRating ==
+          get(
+            /databases/$(database)/documents/users/$(request.auth.uid)
+          ).data.rating
+
+        && request.resource.data.ownerMemberSince ==
+          get(
+            /databases/$(database)/documents/users/$(request.auth.uid)
+          ).data.createdAt
+
+        && request.resource.data.unavailableDateRanges.size() == 0
+
+        && request.resource.data.status == 'available'
+
+        && request.resource.data.averageRating == null
+
+        && request.resource.data.reviewCount == 0;
+
+
+      allow update: if request.auth != null
+        && (
+
+          // Listing owner updates their listing.
+          (
+            request.auth.uid ==
+              resource.data.ownerUid
+
+            && request.resource.data
+              .diff(resource.data)
+              .affectedKeys()
+              .hasOnly([
+                'title',
+                'description',
+                'category',
+                'condition',
+                'ratePerDay',
+                'deposit',
+                'lockerOnly',
+                'imageUrls',
+                'unavailableDateRanges',
+                'status',
+                'updatedAt'
+              ])
+
+            && validListing(
+              request.resource.data,
+              listingId,
+              resource.data.ownerUid
+            )
+
+            && request.resource.data.ownerUid ==
+              resource.data.ownerUid
+
+            && request.resource.data.listingId ==
+              resource.data.listingId
+
+            && request.resource.data.createdAt ==
+              resource.data.createdAt
+          )
+
+          ||
+
+          // Borrower creates a matching reservation
+          // and blocks the requested dates.
+          (
+            request.auth.uid !=
+              resource.data.ownerUid
+
+            && request.resource.data
+              .diff(resource.data)
+              .affectedKeys()
+              .hasOnly([
+                'unavailableDateRanges',
+                'updatedAt'
+              ])
+
+            && appendsMatchingReservation(
+              listingId
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+
+    // =========================================================
+    // CONVERSATIONS
+    // =========================================================
+
+    match /conversations/{conversationId} {
+
+      allow get: if request.auth != null
+        && (
+          !exists(
+            /databases/$(database)/documents/conversations/$(conversationId)
+          )
+          || request.auth.uid in
+            resource.data.participantUids
+        );
+
+      allow list: if false;
+
+      allow create: if request.auth != null
+
+        && request.resource.data.keys().hasOnly([
+          'conversationId',
+          'listingId',
+          'listingTitle',
+          'listingImageUrl',
+          'participantUids',
+          'ownerUid',
+          'borrowerUid',
+          'lastMessageText',
+          'lastMessageAt',
+          'createdAt',
+          'updatedAt'
+        ])
+
+        && request.resource.data.conversationId ==
+          conversationId
+
+        && request.resource.data.borrowerUid ==
+          request.auth.uid
+
+        && request.resource.data.borrowerUid !=
+          request.resource.data.ownerUid
+
+        && request.resource.data.ownerUid ==
+          get(
+            /databases/$(database)/documents/listings/$(request.resource.data.listingId)
+          ).data.ownerUid
+
+        && request.resource.data.participantUids.size() == 2
+
+        && request.resource.data.participantUids.hasAll([
+          request.auth.uid,
+          request.resource.data.ownerUid
+        ]);
+
+
+      allow update: if request.auth != null
+
+        && request.auth.uid in
+          resource.data.participantUids
+
+        && request.resource.data
+          .diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'lastMessageText',
+            'lastMessageAt',
+            'updatedAt'
+          ]);
+
+
+      allow delete: if false;
+
+
+      // =======================================================
+      // MESSAGES
+      // =======================================================
+
+      match /messages/{messageId} {
+
+        allow read: if request.auth != null
+
+          && request.auth.uid in
+            get(
+              /databases/$(database)/documents/conversations/$(conversationId)
+            ).data.participantUids;
+
+
+        allow create: if request.auth != null
+
+          && request.resource.data.keys().hasOnly([
+            'conversationId',
+            'senderUid',
+            'type',
+            'text',
+            'imageUrl',
+            'createdAt',
+            'readBy'
+          ])
+
+          && request.auth.uid in
+            get(
+              /databases/$(database)/documents/conversations/$(conversationId)
+            ).data.participantUids
+
+          && request.resource.data.senderUid ==
+            request.auth.uid
+
+          && request.resource.data.conversationId ==
+            conversationId
+
+          && request.resource.data.type ==
+            'text'
+
+          && request.resource.data.text is string
+
+          && request.resource.data.text.size() >= 1
+
+          && request.resource.data.text.size() <= 2000;
+
+
+        allow update, delete: if false;
+      }
+    }
+
+
+    // =========================================================
+    // RESERVATIONS
+    // =========================================================
+
+    match /reservations/{reservationId} {
+
+      allow read: if request.auth != null
+        && (
+          request.auth.uid ==
+            resource.data.ownerUid
+
+          ||
+
+          request.auth.uid ==
+            resource.data.borrowerUid
+        );
+
+
+      allow create: if request.auth != null
+
+        && request.resource.data.keys().hasOnly([
+          'reservationId',
+          'listingId',
+          'ownerUid',
+          'borrowerUid',
+          'startDate',
+          'endDate',
+          'status',
+          'pickupMethod',
+          'lockerId',
+          'ratePerDaySnapshot',
+          'depositSnapshot',
+          'paymentStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+
+        && request.resource.data.reservationId ==
+          reservationId
+
+        && request.resource.data.borrowerUid ==
+          request.auth.uid
+
+        && request.resource.data.borrowerUid !=
+          request.resource.data.ownerUid
+
+        && request.resource.data.ownerUid ==
+          getAfter(
+            /databases/$(database)/documents/listings/$(request.resource.data.listingId)
+          ).data.ownerUid
+
+        && request.resource.data.status ==
+          'pending'
+
+        && request.resource.data.startDate is string
+
+        && request.resource.data.endDate is string
+
+        && request.resource.data.startDate <=
+          request.resource.data.endDate
+
+        && request.resource.data.pickupMethod in [
+          'in_person',
+          'smart_locker'
+        ]
+
+        // Locker is not assigned when the reservation
+        // is initially requested.
+        && request.resource.data.lockerId == null
+
+        // If the lender marked the listing as locker-only,
+        // the borrower cannot choose in-person pickup.
+        && (
+          !getAfter(
+            /databases/$(database)/documents/listings/$(request.resource.data.listingId)
+          ).data.lockerOnly
+
+          ||
+
+          request.resource.data.pickupMethod ==
+            'smart_locker'
+        );
+
+
+      allow update: if request.auth != null
+
+        && request.resource.data
+          .diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'status',
+            'lockerId',
+            'updatedAt'
+          ])
+
+        && (
+
+          // ===================================================
+          // OWNER RESERVATION ACTIONS
+          // ===================================================
+
+          (
+            request.auth.uid ==
+              resource.data.ownerUid
+
+            && (
+
+              // Owner approves or declines request.
+              (
+                resource.data.status ==
+                  'pending'
+
+                && request.resource.data.status in [
+                  'approved',
+                  'declined'
+                ]
+              )
+
+              ||
+
+              // Owner confirms borrower pickup.
+              (
+                resource.data.status ==
+                  'approved'
+
+                && request.resource.data.status ==
+                  'checked_out'
+              )
+
+              ||
+
+              // Owner confirms final locker retrieval.
+              (
+                resource.data.status ==
+                  'ready_to_return'
+
+                && request.resource.data.status ==
+                  'completed'
+              )
+            )
+          )
+
+          ||
+
+          // ===================================================
+          // BORROWER RESERVATION ACTIONS
+          // ===================================================
+
+          (
+            request.auth.uid ==
+              resource.data.borrowerUid
+
+            && resource.data.status ==
+              'checked_out'
+
+            && request.resource.data.status ==
+              'ready_to_return'
+          )
+        );
+
+
+      allow delete: if false;
+    }
+
+
+    // =========================================================
+    // PASSCODE HELPERS
+    // =========================================================
+
+    function passcodeReservation(reservationId) {
+      return get(
+        /databases/$(database)/documents/reservations/$(reservationId)
+      );
+    }
+
+    function isReservationParticipant(reservationId) {
+      let reservation =
+        passcodeReservation(reservationId);
+
+      return request.auth != null
+        && reservation.exists()
+        && (
+          request.auth.uid ==
+            reservation.data.ownerUid
+
+          ||
+
+          request.auth.uid ==
+            reservation.data.borrowerUid
+        );
+    }
+
+    function validPasscodeUserForPurpose(data) {
+
+      let reservation =
+        passcodeReservation(
+          data.reservationId
+        );
+
+      return (
+
+        // Lender owns these codes.
+        (
+          data.purpose in [
+            'lender_dropoff',
+            'lender_retrieval'
+          ]
+
+          && data.userUid ==
+            reservation.data.ownerUid
+        )
+
+        ||
+
+        // Borrower owns these codes.
+        (
+          data.purpose in [
+            'borrower_pickup',
+            'borrower_return'
+          ]
+
+          && data.userUid ==
+            reservation.data.borrowerUid
+        )
+      );
+    }
+
+
+    // =========================================================
+    // PASSCODES
+    // =========================================================
+
+    match /passcodes/{passcodeId} {
+
+      // Only the owner or borrower of the associated
+      // reservation may read the passcode.
+      allow read: if request.auth != null
+        && isReservationParticipant(
+          resource.data.reservationId
+        );
+
+
+      allow create: if request.auth != null
+
+        && request.resource.data.keys().hasOnly([
+          'passcodeId',
+          'reservationId',
+          'userUid',
+          'lockerId',
+          'code',
+          'purpose',
+          'status',
+          'validFrom',
+          'expiresAt',
+          'createdAt',
+          'usedAt'
+        ])
+
+        && request.resource.data.passcodeId ==
+          passcodeId
+
+        && isReservationParticipant(
+          request.resource.data.reservationId
+        )
+
+        && validPasscodeUserForPurpose(
+          request.resource.data
+        )
+
+        && request.resource.data.lockerId is string
+
+        && request.resource.data.lockerId.size() > 0
+
+        && request.resource.data.code is string
+
+        && request.resource.data.code.size() == 6
+
+        && request.resource.data.code.matches(
+          '^[0-9]{6}$'
+        )
+
+        && request.resource.data.purpose in [
+          'lender_dropoff',
+          'borrower_pickup',
+          'borrower_return',
+          'lender_retrieval'
+        ]
+
+        && request.resource.data.status ==
+          'active'
+
+        && request.resource.data.validFrom is timestamp
+
+        && request.resource.data.expiresAt is timestamp
+
+        && request.resource.data.expiresAt >
+          request.resource.data.validFrom
+
+        && request.resource.data.createdAt is timestamp
+
+        && request.resource.data.usedAt == null;
+
+
+      allow update: if request.auth != null
+
+        && isReservationParticipant(
+          resource.data.reservationId
+        )
+
+        && request.resource.data
+          .diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'status',
+            'usedAt'
+          ])
+
+        && resource.data.status ==
+          'active'
+
+        && request.resource.data.status in [
+          'used',
+          'expired',
+          'cancelled'
+        ]
+
+        && (
+
+          // Used passcode gets a timestamp.
+          (
+            request.resource.data.status ==
+              'used'
+
+            && request.resource.data.usedAt is timestamp
+          )
+
+          ||
+
+          // Expired/cancelled codes remain unused.
+          (
+            request.resource.data.status in [
+              'expired',
+              'cancelled'
+            ]
+
+            && request.resource.data.usedAt ==
+              null
+          )
+        );
+
+
+      allow delete: if false;
+    }
+
+
+    // =========================================================
+    // REVIEWS
+    // =========================================================
 
     match /reviews/{reviewId} {
       allow read: if request.auth != null;
