@@ -1,5 +1,7 @@
 import * as Crypto from "expo-crypto";
+
 import { db } from "@/lib/firebase";
+
 import type {
   Passcode,
   PasscodePurpose,
@@ -12,69 +14,51 @@ import {
   getDocs,
   query,
   serverTimestamp,
+  setDoc,
   Timestamp,
   updateDoc,
   where,
-  writeBatch,
 } from "firebase/firestore";
 
 const PASSCODE_VALID_HOURS = 24;
+const MAX_CODE_ATTEMPTS = 10;
+
 
 /*
  * Generate a random 6-digit numeric passcode.
  */
 async function generateSixDigitCode(): Promise<string> {
-  const randomBytes = await Crypto.getRandomBytesAsync(4);
+  const randomBytes =
+    await Crypto.getRandomBytesAsync(4);
 
   const randomNumber =
-    ((randomBytes[0] << 24) |
+    (
+      (randomBytes[0] << 24) |
       (randomBytes[1] << 16) |
       (randomBytes[2] << 8) |
-      randomBytes[3]) >>> 0;
+      randomBytes[3]
+    ) >>> 0;
 
-  const code = 100000 + (randomNumber % 900000);
+  const code =
+    100000 +
+    (randomNumber % 900000);
 
   return code.toString();
 }
 
-/*
- * Check whether a passcode is already active in Firestore.
- */
-async function isPasscodeActive(code: string): Promise<boolean> {
-  const passcodeQuery = query(
-    collection(db, "passcodes"),
-    where("code", "==", code),
-    where("status", "==", "active"),
-  );
-
-  const snapshot = await getDocs(passcodeQuery);
-
-  return !snapshot.empty;
-}
 
 /*
- * Generate a unique active passcode.
- */
-async function generateUniquePasscode(): Promise<string> {
-  const MAX_ATTEMPTS = 10;
-
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const code = await generateSixDigitCode();
-
-    const alreadyActive = await isPasscodeActive(code);
-
-    if (!alreadyActive) {
-      return code;
-    }
-  }
-
-  throw new Error(
-    "Unable to generate a unique passcode. Please try again.",
-  );
-}
-
-/*
- * Create a new locker passcode for one reservation stage.
+ * Create a new passcode for one locker stage.
+ *
+ * The six-digit code is also used as the Firestore
+ * document ID.
+ *
+ * This avoids allowing the mobile app to search
+ * through every active passcode in Firestore.
+ *
+ * If the generated document ID already exists,
+ * Firestore rules will prevent it from being
+ * overwritten and another code can be attempted.
  */
 export async function createPasscode(
   reservationId: string,
@@ -83,90 +67,183 @@ export async function createPasscode(
   purpose: PasscodePurpose,
 ): Promise<string> {
   if (!reservationId) {
-    throw new Error("Reservation ID is required.");
+    throw new Error(
+      "Reservation ID is required.",
+    );
   }
 
   if (!userUid) {
-    throw new Error("User ID is required.");
+    throw new Error(
+      "User ID is required.",
+    );
   }
 
   if (!lockerId) {
-    throw new Error("Locker ID is required.");
+    throw new Error(
+      "Locker ID is required.",
+    );
   }
 
-  const code = await generateUniquePasscode();
+  for (
+    let attempt = 0;
+    attempt < MAX_CODE_ATTEMPTS;
+    attempt++
+  ) {
+    const code =
+      await generateSixDigitCode();
 
-  const validFrom = Timestamp.now();
+    /*
+     * Use the passcode itself as the Firestore
+     * document ID.
+     */
+    const passcodeRef = doc(
+      db,
+      "passcodes",
+      code,
+    );
 
-  const expiresAt = Timestamp.fromMillis(
-    validFrom.toMillis() +
-      PASSCODE_VALID_HOURS * 60 * 60 * 1000,
+    const validFrom =
+      Timestamp.now();
+
+    const expiresAt =
+      Timestamp.fromMillis(
+        validFrom.toMillis() +
+          PASSCODE_VALID_HOURS *
+            60 *
+            60 *
+            1000,
+      );
+
+    const passcode: Omit<
+      Passcode,
+      "createdAt"
+    > & {
+      createdAt:
+        ReturnType<
+          typeof serverTimestamp
+        >;
+    } = {
+      passcodeId: code,
+      reservationId,
+      userUid,
+      lockerId,
+      code,
+      purpose,
+      status: "active",
+      validFrom,
+      expiresAt,
+      createdAt:
+        serverTimestamp(),
+      usedAt: null,
+    };
+
+    try {
+      /*
+       * Do not use merge.
+       *
+       * An existing passcode document must never
+       * be overwritten.
+       */
+      await setDoc(
+        passcodeRef,
+        passcode,
+      );
+
+      return code;
+    } catch (error) {
+      /*
+       * A duplicate document ID or Firestore rule
+       * rejection can cause the write to fail.
+       *
+       * Try another randomly generated code.
+       */
+      if (
+        attempt ===
+        MAX_CODE_ATTEMPTS - 1
+      ) {
+        throw new Error(
+          "Unable to create a locker passcode. Please try again.",
+        );
+      }
+    }
+  }
+
+  throw new Error(
+    "Unable to create a locker passcode.",
   );
-
-  const passcodeRef = doc(
-    collection(db, "passcodes"),
-  );
-
-  const passcode: Omit<
-    Passcode,
-    "createdAt"
-  > & {
-    createdAt: ReturnType<typeof serverTimestamp>;
-  } = {
-    passcodeId: passcodeRef.id,
-    reservationId,
-    userUid,
-    lockerId,
-    code,
-    purpose,
-    status: "active",
-    validFrom,
-    expiresAt,
-    createdAt: serverTimestamp(),
-    usedAt: null,
-  };
-
-  const batch = writeBatch(db);
-
-  batch.set(passcodeRef, passcode);
-
-  await batch.commit();
-
-  return code;
 }
+
 
 /*
- * Mark a passcode as used after the locker action
- * has been successfully completed.
+ * Find the active passcode for one reservation stage.
+ *
+ * This query is scoped to a reservation that the
+ * signed-in user participates in.
  */
-export async function markPasscodeUsed(
-  passcodeId: string,
-): Promise<void> {
-  if (!passcodeId) {
-    throw new Error("Passcode ID is required.");
+async function getActivePasscodeForPurpose(
+  reservationId: string,
+  purpose: PasscodePurpose,
+): Promise<Passcode | null> {
+  if (!reservationId) {
+    throw new Error(
+      "Reservation ID is required.",
+    );
   }
 
-  const passcodeRef = doc(
-    db,
-    "passcodes",
-    passcodeId,
+  const passcodeQuery = query(
+    collection(db, "passcodes"),
+
+    where(
+      "reservationId",
+      "==",
+      reservationId,
+    ),
+
+    where(
+      "purpose",
+      "==",
+      purpose,
+    ),
+
+    where(
+      "status",
+      "==",
+      "active",
+    ),
   );
 
-  await updateDoc(passcodeRef, {
-    status: "used",
-    usedAt: serverTimestamp(),
-  });
+  const snapshot =
+    await getDocs(passcodeQuery);
+
+  if (snapshot.empty) {
+    return null;
+  }
+
+  const passcodeDocument =
+    snapshot.docs[0];
+
+  return {
+    passcodeId:
+      passcodeDocument.id,
+
+    ...passcodeDocument.data(),
+  } as Passcode;
 }
+
 
 /*
  * Check whether a passcode is still valid.
- * If it has expired, update its status in Firestore.
+ *
+ * If the 24-hour period has passed,
+ * mark the passcode as expired.
  */
 export async function isPasscodeValid(
   passcodeId: string,
 ): Promise<boolean> {
   if (!passcodeId) {
-    throw new Error("Passcode ID is required.");
+    throw new Error(
+      "Passcode ID is required.",
+    );
   }
 
   const passcodeRef = doc(
@@ -175,24 +252,42 @@ export async function isPasscodeValid(
     passcodeId,
   );
 
-  const snapshot = await getDoc(passcodeRef);
+  const snapshot =
+    await getDoc(passcodeRef);
 
   if (!snapshot.exists()) {
     return false;
   }
 
-  const passcode = snapshot.data() as Passcode;
+  const passcode =
+    snapshot.data() as Passcode;
 
-  if (passcode.status !== "active") {
+  if (
+    passcode.status !== "active"
+  ) {
     return false;
   }
 
-  const now = Timestamp.now();
+  const now =
+    Timestamp.now();
 
-  if (now.toMillis() > passcode.expiresAt.toMillis()) {
-    await updateDoc(passcodeRef, {
-      status: "expired",
-    });
+  if (
+    now.toMillis() <
+    passcode.validFrom.toMillis()
+  ) {
+    return false;
+  }
+
+  if (
+    now.toMillis() >
+    passcode.expiresAt.toMillis()
+  ) {
+    await updateDoc(
+      passcodeRef,
+      {
+        status: "expired",
+      },
+    );
 
     return false;
   }
@@ -200,114 +295,116 @@ export async function isPasscodeValid(
   return true;
 }
 
+
 /*
- * Validate a passcode entered on the locker keypad.
+ * Mark a passcode as used after the user
+ * successfully completes the locker action.
  *
- * Returns the locker information if the code is valid.
+ * Opening the locker by itself does not consume
+ * the passcode. The app confirmation will call
+ * this function after the stage is completed.
  */
-export async function validateEnteredPasscode(
-  code: string,
-): Promise<{
-  valid: boolean;
-  passcodeId?: string;
-  reservationId?: string;
-  lockerId?: string;
-  purpose?: PasscodePurpose;
-}> {
-  if (!code) {
-    return { valid: false };
+export async function markPasscodeUsed(
+  passcodeId: string,
+): Promise<void> {
+  if (!passcodeId) {
+    throw new Error(
+      "Passcode ID is required.",
+    );
   }
 
-  const passcodeQuery = query(
-    collection(db, "passcodes"),
-    where("code", "==", code),
-    where("status", "==", "active"),
+  const valid =
+    await isPasscodeValid(
+      passcodeId,
+    );
+
+  if (!valid) {
+    throw new Error(
+      "This passcode is no longer valid.",
+    );
+  }
+
+  const passcodeRef = doc(
+    db,
+    "passcodes",
+    passcodeId,
   );
 
-  const snapshot = await getDocs(passcodeQuery);
+  await updateDoc(
+    passcodeRef,
+    {
+      status: "used",
+      usedAt:
+        serverTimestamp(),
+    },
+  );
+}
 
-  if (snapshot.empty) {
-    return { valid: false };
+
+/*
+ * Cancel an active passcode.
+ */
+export async function cancelPasscode(
+  passcodeId: string,
+): Promise<void> {
+  if (!passcodeId) {
+    throw new Error(
+      "Passcode ID is required.",
+    );
   }
 
-  const passcodeDocument = snapshot.docs[0];
+  const passcodeRef = doc(
+    db,
+    "passcodes",
+    passcodeId,
+  );
 
-  const passcode = {
-    passcodeId: passcodeDocument.id,
-    ...passcodeDocument.data(),
-  } as Passcode;
+  const snapshot =
+    await getDoc(passcodeRef);
 
-  const now = Timestamp.now();
+  if (!snapshot.exists()) {
+    throw new Error(
+      "Passcode was not found.",
+    );
+  }
+
+  const passcode =
+    snapshot.data() as Passcode;
 
   if (
-    now.toMillis() < passcode.validFrom.toMillis() ||
-    now.toMillis() > passcode.expiresAt.toMillis()
+    passcode.status !== "active"
   ) {
-    if (now.toMillis() > passcode.expiresAt.toMillis()) {
-      await updateDoc(
-        doc(db, "passcodes", passcode.passcodeId),
-        {
-          status: "expired",
-        },
-      );
-    }
-
-    return { valid: false };
+    return;
   }
 
-  return {
-    valid: true,
-    passcodeId: passcode.passcodeId,
-    reservationId: passcode.reservationId,
-    lockerId: passcode.lockerId,
-    purpose: passcode.purpose,
-  };
-}
-
-/*
- * Find the active passcode for a reservation stage.
- * when one person finishes their locker step, their code becomes used and the next person gets a new 24-hour code.
- */
-async function getActivePasscodeForPurpose(
-  reservationId: string,
-  purpose: PasscodePurpose,
-): Promise<Passcode | null> {
-  const passcodeQuery = query(
-    collection(db, "passcodes"),
-    where("reservationId", "==", reservationId),
-    where("purpose", "==", purpose),
-    where("status", "==", "active"),
+  await updateDoc(
+    passcodeRef,
+    {
+      status: "cancelled",
+      usedAt: null,
+    },
   );
-
-  const snapshot = await getDocs(passcodeQuery);
-
-  if (snapshot.empty) {
-    return null;
-  }
-
-  const passcodeDocument = snapshot.docs[0];
-
-  return {
-    passcodeId: passcodeDocument.id,
-    ...passcodeDocument.data(),
-  } as Passcode;
 }
 
+
 /*
- * Complete the lender drop-off stage.
+ * Complete lender drop-off.
  *
- * Marks the lender's code as used and creates
- * a new 24-hour pickup code for the borrower.
+ * 1. Find lender's active drop-off code.
+ * 2. Verify that it is still valid.
+ * 3. Mark it used.
+ * 4. Generate a fresh 24-hour borrower pickup code.
  */
 export async function completeLenderDropoff(
   reservationId: string,
   borrowerUid: string,
   lockerId: string,
 ): Promise<string> {
-  const lenderPasscode = await getActivePasscodeForPurpose(
-    reservationId,
-    "lender_dropoff",
-  );
+  const lenderPasscode =
+    await getActivePasscodeForPurpose(
+      reservationId,
+      "lender_dropoff",
+    );
 
   if (!lenderPasscode) {
     throw new Error(
@@ -315,9 +412,10 @@ export async function completeLenderDropoff(
     );
   }
 
-  const valid = await isPasscodeValid(
-    lenderPasscode.passcodeId,
-  );
+  const valid =
+    await isPasscodeValid(
+      lenderPasscode.passcodeId,
+    );
 
   if (!valid) {
     throw new Error(
@@ -329,18 +427,22 @@ export async function completeLenderDropoff(
     lenderPasscode.passcodeId,
   );
 
-  const borrowerCode = await createPasscode(
-    reservationId,
-    borrowerUid,
-    lockerId,
-    "borrower_pickup",
-  );
+  const borrowerCode =
+    await createPasscode(
+      reservationId,
+      borrowerUid,
+      lockerId,
+      "borrower_pickup",
+    );
 
   return borrowerCode;
 }
 
+
 /*
- * Complete the borrower pickup stage.
+ * Complete borrower pickup.
+ *
+ * The borrower's pickup code becomes used.
  */
 export async function completeBorrowerPickup(
   reservationId: string,
@@ -357,9 +459,10 @@ export async function completeBorrowerPickup(
     );
   }
 
-  const valid = await isPasscodeValid(
-    borrowerPasscode.passcodeId,
-  );
+  const valid =
+    await isPasscodeValid(
+      borrowerPasscode.passcodeId,
+    );
 
   if (!valid) {
     throw new Error(
@@ -372,10 +475,11 @@ export async function completeBorrowerPickup(
   );
 }
 
+
 /*
- * Start the borrower return stage.
+ * Start borrower return.
  *
- * Creates a new 24-hour return passcode for the borrower.
+ * Generates a fresh 24-hour return code.
  */
 export async function createBorrowerReturnPasscode(
   reservationId: string,
@@ -392,10 +496,10 @@ export async function createBorrowerReturnPasscode(
 
 
 /*
- * Complete the borrower return stage.
+ * Complete borrower return.
  *
- * Marks the borrower's return code as used and creates
- * a new 24-hour retrieval code for the lender.
+ * 1. Mark borrower's return code used.
+ * 2. Generate lender's fresh 24-hour retrieval code.
  */
 export async function completeBorrowerReturn(
   reservationId: string,
@@ -414,9 +518,10 @@ export async function completeBorrowerReturn(
     );
   }
 
-  const valid = await isPasscodeValid(
-    borrowerReturnPasscode.passcodeId,
-  );
+  const valid =
+    await isPasscodeValid(
+      borrowerReturnPasscode.passcodeId,
+    );
 
   if (!valid) {
     throw new Error(
@@ -428,19 +533,22 @@ export async function completeBorrowerReturn(
     borrowerReturnPasscode.passcodeId,
   );
 
-  const lenderCode = await createPasscode(
-    reservationId,
-    lenderUid,
-    lockerId,
-    "lender_retrieval",
-  );
+  const lenderCode =
+    await createPasscode(
+      reservationId,
+      lenderUid,
+      lockerId,
+      "lender_retrieval",
+    );
 
   return lenderCode;
 }
 
 
 /*
- * Complete the lender retrieval stage.
+ * Complete lender retrieval.
+ *
+ * The lender's final retrieval code becomes used.
  */
 export async function completeLenderRetrieval(
   reservationId: string,
@@ -457,9 +565,10 @@ export async function completeLenderRetrieval(
     );
   }
 
-  const valid = await isPasscodeValid(
-    lenderRetrievalPasscode.passcodeId,
-  );
+  const valid =
+    await isPasscodeValid(
+      lenderRetrievalPasscode.passcodeId,
+    );
 
   if (!valid) {
     throw new Error(
