@@ -180,7 +180,7 @@ export async function createPasscode(
  * This query is scoped to a reservation that the
  * signed-in user participates in.
  */
-async function getActivePasscodeForPurpose(
+export async function getActivePasscodeForPurpose(
   reservationId: string,
   purpose: PasscodePurpose,
 ): Promise<Passcode | null> {

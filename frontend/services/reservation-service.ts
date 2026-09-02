@@ -686,3 +686,71 @@ export function subscribeToBorrowingReservations(
       onError(error),
   );
 }
+
+type CompleteLenderDropoffResult = {
+  success: boolean;
+  lockerId: string;
+  status: "ready_for_pickup";
+  borrowerPasscodeCreated: boolean;
+};
+
+/*
+ * Confirm that the lender has completed the
+ * Smart Locker drop-off.
+ *
+ * The trusted Cloud Function:
+ * - marks the lender drop-off passcode as used
+ * - generates the borrower's pickup passcode
+ * - changes the reservation to ready_for_pickup
+ * - marks the locker as occupied
+ */
+export async function confirmLenderDropoff(
+  reservationId: string,
+): Promise<CompleteLenderDropoffResult> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error(
+      "You must be signed in to confirm the locker drop-off.",
+    );
+  }
+
+  if (!reservationId) {
+    throw new Error(
+      "Reservation ID is required.",
+    );
+  }
+
+  const functions =
+    getFunctions();
+
+  const completeDropoff =
+    httpsCallable<
+      {
+        reservationId: string;
+      },
+      CompleteLenderDropoffResult
+    >(
+      functions,
+      "completeLenderDropoff",
+    );
+
+  try {
+    const result =
+      await completeDropoff({
+        reservationId,
+      });
+
+    return result.data;
+  } catch (cause) {
+    if (cause instanceof Error) {
+      throw new Error(
+        `Could not confirm Smart Locker drop-off: ${cause.message}`,
+      );
+    }
+
+    throw new Error(
+      "Could not confirm Smart Locker drop-off.",
+    );
+  }
+}

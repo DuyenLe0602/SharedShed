@@ -175,8 +175,6 @@ service cloud.firestore {
           )
         )
 
-        // Lender chooses whether the listing
-        // requires use of the smart locker.
         && data.lockerOnly is bool
 
         && data.imageUrls is list
@@ -576,12 +574,9 @@ service cloud.firestore {
           'smart_locker'
         ]
 
-        // Locker is not assigned when the reservation
-        // is initially requested.
+        // Locker is assigned later by trusted backend.
         && request.resource.data.lockerId == null
 
-        // If the lender marked the listing as locker-only,
-        // the borrower cannot choose in-person pickup.
         && (
           !getAfter(
             /databases/$(database)/documents/listings/$(request.resource.data.listingId)
@@ -596,14 +591,18 @@ service cloud.firestore {
 
       allow update: if request.auth != null
 
+        // Mobile clients may update reservation status,
+        // but may NOT assign/change lockerId.
         && request.resource.data
           .diff(resource.data)
           .affectedKeys()
           .hasOnly([
             'status',
-            'lockerId',
             'updatedAt'
           ])
+
+        && request.resource.data.lockerId ==
+          resource.data.lockerId
 
         && (
 
@@ -686,56 +685,25 @@ service cloud.firestore {
     }
 
     function isReservationParticipant(reservationId) {
-      let reservation =
-        passcodeReservation(reservationId);
+  let reservation =
+    passcodeReservation(reservationId);
 
-      return request.auth != null
-        && reservation.exists()
-        && (
-          request.auth.uid ==
-            reservation.data.ownerUid
+  return request.auth != null
 
-          ||
+    && exists(
+      /databases/$(database)/documents/reservations/$(reservationId)
+    )
 
-          request.auth.uid ==
-            reservation.data.borrowerUid
-        );
-    }
+    && (
+      request.auth.uid ==
+        reservation.data.ownerUid
 
-    function validPasscodeUserForPurpose(data) {
+      ||
 
-      let reservation =
-        passcodeReservation(
-          data.reservationId
-        );
-
-      return (
-
-        // Lender owns these codes.
-        (
-          data.purpose in [
-            'lender_dropoff',
-            'lender_retrieval'
-          ]
-
-          && data.userUid ==
-            reservation.data.ownerUid
-        )
-
-        ||
-
-        // Borrower owns these codes.
-        (
-          data.purpose in [
-            'borrower_pickup',
-            'borrower_return'
-          ]
-
-          && data.userUid ==
-            reservation.data.borrowerUid
-        )
-      );
-    }
+      request.auth.uid ==
+        reservation.data.borrowerUid
+    );
+}
 
 
     // =========================================================
@@ -744,122 +712,39 @@ service cloud.firestore {
 
     match /passcodes/{passcodeId} {
 
-      // Only the owner or borrower of the associated
-      // reservation may read the passcode.
+      // Owner/borrower may read passcodes belonging
+      // to their reservation.
       allow read: if request.auth != null
         && isReservationParticipant(
           resource.data.reservationId
         );
 
+      // Passcodes are generated and changed only by
+      // trusted backend code using Firebase Admin SDK.
+      //
+      // Admin SDK bypasses client security rules.
+      allow create: if false;
 
-      allow create: if request.auth != null
+      allow update: if false;
 
-        && request.resource.data.keys().hasOnly([
-          'passcodeId',
-          'reservationId',
-          'userUid',
-          'lockerId',
-          'code',
-          'purpose',
-          'status',
-          'validFrom',
-          'expiresAt',
-          'createdAt',
-          'usedAt'
-        ])
-
-        && request.resource.data.passcodeId ==
-          passcodeId
-
-        && isReservationParticipant(
-          request.resource.data.reservationId
-        )
-
-        && validPasscodeUserForPurpose(
-          request.resource.data
-        )
-
-        && request.resource.data.lockerId is string
-
-        && request.resource.data.lockerId.size() > 0
-
-        && request.resource.data.code is string
-
-        && request.resource.data.code.size() == 6
-
-        && request.resource.data.code.matches(
-          '^[0-9]{6}$'
-        )
-
-        && request.resource.data.purpose in [
-          'lender_dropoff',
-          'borrower_pickup',
-          'borrower_return',
-          'lender_retrieval'
-        ]
-
-        && request.resource.data.status ==
-          'active'
-
-        && request.resource.data.validFrom is timestamp
-
-        && request.resource.data.expiresAt is timestamp
-
-        && request.resource.data.expiresAt >
-          request.resource.data.validFrom
-
-        && request.resource.data.createdAt is timestamp
-
-        && request.resource.data.usedAt == null;
+      allow delete: if false;
+    }
 
 
-      allow update: if request.auth != null
+    // =========================================================
+    // LOCKERS
+    // =========================================================
 
-        && isReservationParticipant(
-          resource.data.reservationId
-        )
+    match /lockers/{lockerId} {
 
-        && request.resource.data
-          .diff(resource.data)
-          .affectedKeys()
-          .hasOnly([
-            'status',
-            'usedAt'
-          ])
+      // Signed-in users may read locker availability/status.
+      // Assignment and status changes happen only through
+      // trusted backend code.
+      allow read: if request.auth != null;
 
-        && resource.data.status ==
-          'active'
+      allow create: if false;
 
-        && request.resource.data.status in [
-          'used',
-          'expired',
-          'cancelled'
-        ]
-
-        && (
-
-          // Used passcode gets a timestamp.
-          (
-            request.resource.data.status ==
-              'used'
-
-            && request.resource.data.usedAt is timestamp
-          )
-
-          ||
-
-          // Expired/cancelled codes remain unused.
-          (
-            request.resource.data.status in [
-              'expired',
-              'cancelled'
-            ]
-
-            && request.resource.data.usedAt ==
-              null
-          )
-        );
-
+      allow update: if false;
 
       allow delete: if false;
     }
@@ -870,7 +755,9 @@ service cloud.firestore {
     // =========================================================
 
     match /reviews/{reviewId} {
+
       allow read: if request.auth != null;
+
       allow write: if false;
     }
   }

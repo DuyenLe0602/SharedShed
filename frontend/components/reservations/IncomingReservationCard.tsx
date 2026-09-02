@@ -1,9 +1,15 @@
 import { COLORS } from "@/constants/colors";
 import { useListing } from "@/hooks/useListing";
-import { respondToReservation, updateReservationStatus } from "@/services/reservation-service";
+import { getActivePasscodeForPurpose } from "@/services/passcode-service";
+import {
+  confirmLenderDropoff,
+  respondToReservation,
+  updateReservationStatus,
+} from "@/services/reservation-service";
+import type { Passcode } from "@/types/passcode";
 import type { Reservation } from "@/types/reservation";
 import { Image } from "expo-image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -18,18 +24,96 @@ type IncomingReservationCardProps = {
   reservation: Reservation;
 };
 
-
 export default function IncomingReservationCard({
   reservation,
 }: IncomingReservationCardProps) {
-  const { listing, loading, error } = useListing(reservation.listingId);
-
-  const [processing, setProcessing] = useState<"approved" | "declined" | null>(
-    null,
+  const { listing, loading, error } = useListing(
+    reservation.listingId,
   );
 
+  const [processing, setProcessing] = useState<
+    "approved" | "declined" | null
+  >(null);
+
   const [lendingOut, setLendingOut] = useState(false);
-  const [confirmingReturn, setConfirmingReturn] = useState(false);
+
+  const [confirmingDropoff, setConfirmingDropoff] =
+    useState(false);
+
+  const [confirmingReturn, setConfirmingReturn] =
+    useState(false);
+
+  const [lenderPasscode, setLenderPasscode] =
+    useState<Passcode | null>(null);
+
+  const [passcodeLoading, setPasscodeLoading] =
+    useState(false);
+
+  const [passcodeError, setPasscodeError] =
+    useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadLenderPasscode() {
+      if (
+        reservation.pickupMethod !== "smart_locker" ||
+        reservation.status !== "approved" ||
+        !reservation.lockerId
+      ) {
+        if (active) {
+          setLenderPasscode(null);
+          setPasscodeError(null);
+          setPasscodeLoading(false);
+        }
+
+        return;
+      }
+
+      setPasscodeLoading(true);
+      setPasscodeError(null);
+
+      try {
+        const passcode =
+          await getActivePasscodeForPurpose(
+            reservation.reservationId,
+            "lender_dropoff",
+          );
+
+        if (active) {
+          setLenderPasscode(passcode);
+        }
+      } catch (cause) {
+        console.error(
+          "Could not load lender drop-off passcode:",
+          cause,
+        );
+
+        if (active) {
+          setPasscodeError(
+            cause instanceof Error
+              ? cause.message
+              : "Could not load locker passcode.",
+          );
+        }
+      } finally {
+        if (active) {
+          setPasscodeLoading(false);
+        }
+      }
+    }
+
+    void loadLenderPasscode();
+
+    return () => {
+      active = false;
+    };
+  }, [
+    reservation.reservationId,
+    reservation.pickupMethod,
+    reservation.status,
+    reservation.lockerId,
+  ]);
 
   const handleResponse = async (
     decision: "approved" | "declined",
@@ -37,8 +121,6 @@ export default function IncomingReservationCard({
     const actionText =
       decision === "approved" ? "approve" : "decline";
 
-    // Allows web to approve and deny requests for testing
-    // Does not go through standard checks, for testing only
     if (Platform.OS === "web") {
       setProcessing(decision);
 
@@ -60,7 +142,9 @@ export default function IncomingReservationCard({
     }
 
     Alert.alert(
-      `${decision === "approved" ? "Approve" : "Decline"} request`,
+      `${
+        decision === "approved" ? "Approve" : "Decline"
+      } request`,
       `Are you sure you want to ${actionText} this reservation request?`,
       [
         {
@@ -109,6 +193,54 @@ export default function IncomingReservationCard({
     );
   };
 
+  /*
+   * Smart Locker lender drop-off.
+   *
+   * The Cloud Function:
+   * - marks lender drop-off code as used
+   * - generates borrower pickup code
+   * - changes reservation to ready_for_pickup
+   * - marks locker occupied
+   */
+  const handleConfirmDropoff = async () => {
+    setConfirmingDropoff(true);
+
+    try {
+      await confirmLenderDropoff(
+        reservation.reservationId,
+      );
+
+      if (Platform.OS !== "web") {
+        Alert.alert(
+          "Drop-off confirmed",
+          "The item is ready for pickup. The borrower now has a new pickup passcode.",
+        );
+      }
+    } catch (cause) {
+      const message =
+        cause instanceof Error
+          ? cause.message
+          : "Please try again.";
+
+      console.error(
+        "Could not confirm drop-off:",
+        cause,
+      );
+
+      if (Platform.OS !== "web") {
+        Alert.alert(
+          "Could not confirm drop-off",
+          message,
+        );
+      }
+    } finally {
+      setConfirmingDropoff(false);
+    }
+  };
+
+  /*
+   * In-person lending flow.
+   */
   const handleLendOut = async () => {
     setLendingOut(true);
 
@@ -123,10 +255,16 @@ export default function IncomingReservationCard({
           ? cause.message
           : "Please try again.";
 
-      console.error("Could not lend out item:", cause);
+      console.error(
+        "Could not lend out item:",
+        cause,
+      );
 
       if (Platform.OS !== "web") {
-        Alert.alert("Could not lend out item", message);
+        Alert.alert(
+          "Could not lend out item",
+          message,
+        );
       }
     } finally {
       setLendingOut(false);
@@ -147,10 +285,16 @@ export default function IncomingReservationCard({
           ? cause.message
           : "Please try again.";
 
-      console.error("Could not confirm return:", cause);
+      console.error(
+        "Could not confirm return:",
+        cause,
+      );
 
       if (Platform.OS !== "web") {
-        Alert.alert("Could not confirm return", message);
+        Alert.alert(
+          "Could not confirm return",
+          message,
+        );
       }
     } finally {
       setConfirmingReturn(false);
@@ -160,7 +304,10 @@ export default function IncomingReservationCard({
   if (loading) {
     return (
       <View style={styles.card}>
-        <ActivityIndicator color={COLORS.sharedBlue} size="small" />
+        <ActivityIndicator
+          color={COLORS.sharedBlue}
+          size="small"
+        />
       </View>
     );
   }
@@ -169,7 +316,8 @@ export default function IncomingReservationCard({
     return (
       <View style={styles.card}>
         <Text style={styles.error}>
-          {error || "This listing could not be loaded."}
+          {error ||
+            "This listing could not be loaded."}
         </Text>
 
         <Text style={styles.fallbackId}>
@@ -183,47 +331,164 @@ export default function IncomingReservationCard({
     <View style={styles.card}>
       <View style={styles.topRow}>
         <Image
-          source={{ uri: listing.imageUrls?.[0] }}
+          source={{
+            uri: listing.imageUrls?.[0],
+          }}
           style={styles.image}
           contentFit="cover"
         />
 
         <View style={styles.mainInfo}>
-          <Text style={styles.title}>{listing.title}</Text>
+          <Text style={styles.title}>
+            {listing.title}
+          </Text>
 
-          <Text style={styles.ownerLabel}>Incoming request</Text>
+          <Text style={styles.ownerLabel}>
+            Incoming request
+          </Text>
 
-          <Text style={styles.status}>{formatStatus(reservation.status)}</Text>
+          <Text style={styles.status}>
+            {formatStatus(reservation.status)}
+          </Text>
         </View>
       </View>
 
       <View style={styles.divider} />
 
-      <Text style={styles.label}>Requested dates</Text>
+      <Text style={styles.label}>
+        Requested dates
+      </Text>
 
       <Text style={styles.value}>
-        {reservation.startDate} – {reservation.endDate}
+        {reservation.startDate} –{" "}
+        {reservation.endDate}
       </Text>
 
       <View style={styles.priceRow}>
         <View>
-          <Text style={styles.label}>Daily rate</Text>
+          <Text style={styles.label}>
+            Daily rate
+          </Text>
 
           <Text style={styles.value}>
-            ${reservation.ratePerDaySnapshot.toFixed(2)}
+            $
+            {reservation.ratePerDaySnapshot.toFixed(
+              2,
+            )}
           </Text>
         </View>
 
         <View>
-          <Text style={styles.label}>Deposit</Text>
+          <Text style={styles.label}>
+            Deposit
+          </Text>
 
           <Text style={styles.value}>
             {reservation.depositSnapshot === null
               ? "No deposit"
-              : `$${reservation.depositSnapshot.toFixed(2)}`}
+              : `$${reservation.depositSnapshot.toFixed(
+                  2,
+                )}`}
           </Text>
         </View>
       </View>
+
+      {/* Smart Locker lender drop-off information */}
+      {reservation.pickupMethod ===
+        "smart_locker" &&
+        reservation.status === "approved" && (
+          <>
+            <View style={styles.lockerSection}>
+              <Text style={styles.lockerSectionTitle}>
+                Smart Locker
+              </Text>
+
+              <Text style={styles.label}>
+                Assigned locker
+              </Text>
+
+              <Text style={styles.lockerValue}>
+                {formatLockerId(
+                  reservation.lockerId,
+                )}
+              </Text>
+
+              <View
+                style={styles.passcodeDivider}
+              />
+
+              <Text style={styles.label}>
+                Lender drop-off code
+              </Text>
+
+              {passcodeLoading ? (
+                <ActivityIndicator
+                  color={COLORS.sharedBlue}
+                  size="small"
+                  style={styles.passcodeLoader}
+                />
+              ) : passcodeError ? (
+                <Text
+                  style={styles.passcodeError}
+                >
+                  {passcodeError}
+                </Text>
+              ) : lenderPasscode ? (
+                <>
+                  <Text style={styles.passcode}>
+                    {lenderPasscode.code}
+                  </Text>
+
+                  <Text
+                    style={styles.expiration}
+                  >
+                    Expires{" "}
+                    {formatExpiration(
+                      lenderPasscode.expiresAt.toDate(),
+                    )}
+                  </Text>
+                </>
+              ) : (
+                <Text
+                  style={styles.passcodeError}
+                >
+                  Passcode is being prepared.
+                </Text>
+              )}
+            </View>
+
+            <Pressable
+              style={[
+                styles.confirmDropoffButton,
+                (confirmingDropoff ||
+                  !lenderPasscode) &&
+                  styles.disabledButton,
+              ]}
+              disabled={
+                confirmingDropoff ||
+                !lenderPasscode
+              }
+              onPress={() =>
+                void handleConfirmDropoff()
+              }
+            >
+              {confirmingDropoff ? (
+                <ActivityIndicator
+                  color={COLORS.buttonText}
+                  size="small"
+                />
+              ) : (
+                <Text
+                  style={
+                    styles.confirmDropoffButtonText
+                  }
+                >
+                  Confirm Drop-Off
+                </Text>
+              )}
+            </Pressable>
+          </>
+        )}
 
       {reservation.status === "pending" && (
         <View style={styles.actions}>
@@ -231,15 +496,23 @@ export default function IncomingReservationCard({
             style={[
               styles.actionButton,
               styles.declineButton,
-              processing !== null && styles.disabledButton,
+              processing !== null &&
+                styles.disabledButton,
             ]}
             disabled={processing !== null}
-            onPress={() => void handleResponse("declined")}
+            onPress={() =>
+              void handleResponse("declined")
+            }
           >
             {processing === "declined" ? (
-              <ActivityIndicator size="small" color={COLORS.white} />
+              <ActivityIndicator
+                size="small"
+                color={COLORS.white}
+              />
             ) : (
-              <Text style={styles.declineText}>Decline</Text>
+              <Text style={styles.declineText}>
+                Decline
+              </Text>
             )}
           </Pressable>
 
@@ -247,42 +520,64 @@ export default function IncomingReservationCard({
             style={[
               styles.actionButton,
               styles.approveButton,
-              processing !== null && styles.disabledButton,
+              processing !== null &&
+                styles.disabledButton,
             ]}
             disabled={processing !== null}
-            onPress={() => void handleResponse("approved")}
+            onPress={() =>
+              void handleResponse("approved")
+            }
           >
             {processing === "approved" ? (
-              <ActivityIndicator size="small" color={COLORS.background} />
+              <ActivityIndicator
+                size="small"
+                color={COLORS.background}
+              />
             ) : (
-              <Text style={styles.approveText}>Approve</Text>
+              <Text style={styles.approveText}>
+                Approve
+              </Text>
             )}
           </Pressable>
         </View>
       )}
-      {reservation.status === "approved" && (
-        <Pressable
-          style={styles.lendOutButton}
-          disabled={lendingOut}
-          onPress={() => void handleLendOut()}
-        >
-          {lendingOut ? (
-            <ActivityIndicator
-              color={COLORS.buttonText}
-              size="small"
-            />
-          ) : (
-            <Text style={styles.lendOutButtonText}>
-              Lend Out
-            </Text>
-          )}
-        </Pressable>
-      )}
-      {reservation.status === "ready_to_return" && (
+
+      {/* Normal in-person lending */}
+      {reservation.status === "approved" &&
+        reservation.pickupMethod ===
+          "in_person" && (
+          <Pressable
+            style={styles.lendOutButton}
+            disabled={lendingOut}
+            onPress={() =>
+              void handleLendOut()
+            }
+          >
+            {lendingOut ? (
+              <ActivityIndicator
+                color={COLORS.buttonText}
+                size="small"
+              />
+            ) : (
+              <Text
+                style={
+                  styles.lendOutButtonText
+                }
+              >
+                Lend Out
+              </Text>
+            )}
+          </Pressable>
+        )}
+
+      {reservation.status ===
+        "ready_to_return" && (
         <Pressable
           style={styles.confirmReturnButton}
           disabled={confirmingReturn}
-          onPress={() => void handleConfirmReturn()}
+          onPress={() =>
+            void handleConfirmReturn()
+          }
         >
           {confirmingReturn ? (
             <ActivityIndicator
@@ -290,24 +585,32 @@ export default function IncomingReservationCard({
               size="small"
             />
           ) : (
-            <Text style={styles.confirmReturnButtonText}>
+            <Text
+              style={
+                styles.confirmReturnButtonText
+              }
+            >
               Confirm Return
             </Text>
           )}
         </Pressable>
       )}
-
     </View>
   );
 }
 
-function formatStatus(status: Reservation["status"]) {
+function formatStatus(
+  status: Reservation["status"],
+) {
   switch (status) {
     case "pending":
       return "Pending";
 
     case "approved":
       return "Approved";
+
+    case "ready_for_pickup":
+      return "Ready for Pickup";
 
     case "declined":
       return "Declined";
@@ -327,6 +630,33 @@ function formatStatus(status: Reservation["status"]) {
     default:
       return status;
   }
+}
+
+function formatLockerId(
+  lockerId: string | null,
+) {
+  if (!lockerId) {
+    return "Assigning locker...";
+  }
+
+  const match = lockerId.match(
+    /^locker_(\d+)$/,
+  );
+
+  if (match) {
+    return `Locker ${match[1]}`;
+  }
+
+  return lockerId;
+}
+
+function formatExpiration(date: Date) {
+  return date.toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 const styles = StyleSheet.create({
@@ -402,6 +732,60 @@ const styles = StyleSheet.create({
     marginTop: 15,
   },
 
+  lockerSection: {
+    backgroundColor: COLORS.inputBackground,
+    borderColor: COLORS.divider,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 15,
+    marginTop: 18,
+  },
+
+  lockerSectionTitle: {
+    color: COLORS.sharedBlue,
+    fontSize: 16,
+    fontWeight: "800",
+    marginBottom: 13,
+  },
+
+  lockerValue: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: "800",
+    marginTop: 4,
+  },
+
+  passcodeDivider: {
+    height: 1,
+    backgroundColor: COLORS.divider,
+    marginVertical: 14,
+  },
+
+  passcode: {
+    color: COLORS.shedYellow,
+    fontSize: 30,
+    fontWeight: "900",
+    letterSpacing: 5,
+    marginTop: 6,
+  },
+
+  expiration: {
+    color: COLORS.subtitle,
+    fontSize: 12,
+    marginTop: 7,
+  },
+
+  passcodeLoader: {
+    alignSelf: "flex-start",
+    marginTop: 10,
+  },
+
+  passcodeError: {
+    color: COLORS.subtitle,
+    fontSize: 13,
+    marginTop: 7,
+  },
+
   actions: {
     flexDirection: "row",
     gap: 12,
@@ -452,6 +836,21 @@ const styles = StyleSheet.create({
     fontSize: 11,
     textAlign: "center",
     marginTop: 8,
+  },
+
+  confirmDropoffButton: {
+    backgroundColor: COLORS.sharedBlue,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+    marginTop: 14,
+  },
+
+  confirmDropoffButtonText: {
+    color: COLORS.buttonText,
+    fontSize: 14,
+    fontWeight: "800",
   },
 
   lendOutButton: {

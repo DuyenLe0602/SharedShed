@@ -3,6 +3,7 @@ import type { Timestamp } from "firebase/firestore";
 export type ReservationStatus =
   | "pending"
   | "approved"
+  | "ready_for_pickup"
   | "declined"
   | "checked_out"
   | "ready_to_return"
@@ -15,17 +16,11 @@ export type PickupMethod =
 
 export type Reservation = {
   reservationId: string;
-
   listingId: string;
-
   ownerUid: string;
-
   borrowerUid: string;
-
   startDate: string;
-
   endDate: string;
-
   status: ReservationStatus;
 
   // Final pickup method for this reservation.
@@ -36,7 +31,6 @@ export type Reservation = {
   lockerId: string | null;
 
   ratePerDaySnapshot: number;
-
   depositSnapshot: number | null;
 
   paymentStatus:
@@ -46,6 +40,5 @@ export type Reservation = {
     | "refunded";
 
   createdAt: Timestamp;
-
   updatedAt: Timestamp;
 };

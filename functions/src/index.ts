@@ -604,3 +604,303 @@ export const assignLockerAndCreateDropoffPasscode =
       passcode,
     };
   });
+
+  export const completeLenderDropoff =
+  onCall(async (request) => {
+    if (!request.auth) {
+      throw new HttpsError(
+        "unauthenticated",
+        "You must be signed in.",
+      );
+    }
+
+    const callerUid =
+      request.auth.uid;
+
+    const reservationId =
+      request.data?.reservationId;
+
+    if (
+      typeof reservationId !== "string" ||
+      reservationId.trim() === ""
+    ) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Reservation ID is required.",
+      );
+    }
+
+    const reservationRef = db
+      .collection("reservations")
+      .doc(reservationId);
+
+    const reservationSnapshot =
+      await reservationRef.get();
+
+    if (!reservationSnapshot.exists) {
+      throw new HttpsError(
+        "not-found",
+        "Reservation was not found.",
+      );
+    }
+
+    const reservation =
+      reservationSnapshot.data();
+
+    if (!reservation) {
+      throw new HttpsError(
+        "not-found",
+        "Reservation was not found.",
+      );
+    }
+
+    /*
+     * Only the lender can confirm the drop-off.
+     */
+    if (
+      reservation.ownerUid !== callerUid
+    ) {
+      throw new HttpsError(
+        "permission-denied",
+        "Only the lender can confirm the drop-off.",
+      );
+    }
+
+    /*
+     * This operation only applies to
+     * Smart Locker reservations.
+     */
+    if (
+      reservation.pickupMethod !==
+      "smart_locker"
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "This reservation does not use Smart Locker pickup.",
+      );
+    }
+
+    /*
+     * The reservation must still be approved
+     * and waiting for lender drop-off.
+     */
+    if (
+      reservation.status !== "approved"
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "This reservation is not waiting for lender drop-off.",
+      );
+    }
+
+    const lockerId =
+      reservation.lockerId;
+
+    if (
+      typeof lockerId !== "string" ||
+      !lockerId
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "No locker is assigned to this reservation.",
+      );
+    }
+
+    const borrowerUid =
+      reservation.borrowerUid;
+
+    if (
+      typeof borrowerUid !== "string" ||
+      !borrowerUid
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Borrower information is missing.",
+      );
+    }
+
+    /*
+     * Find the lender's currently active
+     * drop-off passcode.
+     */
+    const lenderPasscodes =
+      await db
+        .collection("passcodes")
+        .where(
+          "reservationId",
+          "==",
+          reservationId,
+        )
+        .where(
+          "purpose",
+          "==",
+          "lender_dropoff",
+        )
+        .where(
+          "status",
+          "==",
+          "active",
+        )
+        .limit(1)
+        .get();
+
+    if (lenderPasscodes.empty) {
+      throw new HttpsError(
+        "failed-precondition",
+        "No active lender drop-off passcode was found.",
+      );
+    }
+
+    const lenderPasscodeDocument =
+      lenderPasscodes.docs[0];
+
+    const lenderPasscode =
+      lenderPasscodeDocument.data();
+
+    /*
+     * Make sure this code actually belongs
+     * to the lender making the request.
+     */
+    if (
+      lenderPasscode.userUid !== callerUid
+    ) {
+      throw new HttpsError(
+        "permission-denied",
+        "This drop-off passcode does not belong to you.",
+      );
+    }
+
+    /*
+     * Verify the passcode belongs to the
+     * assigned locker.
+     */
+    if (
+      lenderPasscode.lockerId !== lockerId
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "The passcode does not match the assigned locker.",
+      );
+    }
+
+    const expiresAt =
+      lenderPasscode.expiresAt;
+
+    if (!(expiresAt instanceof Timestamp)) {
+      throw new HttpsError(
+        "internal",
+        "The drop-off passcode has an invalid expiration time.",
+      );
+    }
+
+    /*
+     * Do not allow an expired drop-off code
+     * to complete the stage.
+     */
+    if (
+      Timestamp.now().toMillis() >
+      expiresAt.toMillis()
+    ) {
+      await lenderPasscodeDocument.ref.update({
+        status: "expired",
+      });
+
+      throw new HttpsError(
+        "deadline-exceeded",
+        "The lender drop-off passcode has expired.",
+      );
+    }
+
+    /*
+     * Check whether a borrower pickup code
+     * somehow already exists before creating one.
+     */
+    const existingBorrowerPasscodes =
+      await db
+        .collection("passcodes")
+        .where(
+          "reservationId",
+          "==",
+          reservationId,
+        )
+        .where(
+          "purpose",
+          "==",
+          "borrower_pickup",
+        )
+        .where(
+          "status",
+          "==",
+          "active",
+        )
+        .limit(1)
+        .get();
+
+    if (!existingBorrowerPasscodes.empty) {
+      throw new HttpsError(
+        "already-exists",
+        "A borrower pickup passcode already exists.",
+      );
+    }
+
+    /*
+     * Create the borrower's fresh 24-hour
+     * pickup passcode.
+     */
+    const borrowerPasscode =
+      await createPasscode(
+        reservationId,
+        borrowerUid,
+        lockerId,
+        "borrower_pickup",
+      );
+
+    const lockerRef = db
+      .collection("lockers")
+      .doc(lockerId);
+
+    /*
+     * Update the lender passcode, reservation,
+     * and locker together.
+     */
+    const batch = db.batch();
+
+    batch.update(
+      lenderPasscodeDocument.ref,
+      {
+        status: "used",
+        usedAt:
+          FieldValue.serverTimestamp(),
+      },
+    );
+
+    batch.update(
+      reservationRef,
+      {
+        status: "ready_for_pickup",
+        updatedAt:
+          FieldValue.serverTimestamp(),
+      },
+    );
+
+    batch.update(
+      lockerRef,
+      {
+        status: "occupied",
+        currentReservationId:
+          reservationId,
+        currentUserUid:
+          borrowerUid,
+      },
+    );
+
+    await batch.commit();
+
+    return {
+      success: true,
+      lockerId,
+      status: "ready_for_pickup",
+      borrowerPasscodeCreated:
+        Boolean(borrowerPasscode),
+    };
+  });
