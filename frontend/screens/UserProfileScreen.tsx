@@ -15,7 +15,10 @@ export default function UserProfileScreen({ uid, onLogout }: { uid?: string; onL
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={COLORS.sharedBlue} />}>
       <View style={styles.topBar}>
-        <Text style={styles.title}>{isCurrentUser ? "My Profile" : "Profile"}</Text>
+        <View style={styles.topBarTitle}>
+          {!isCurrentUser && <Pressable onPress={() => router.back()} style={styles.backButton} accessibilityLabel="Back"><Ionicons name="chevron-back" size={25} color={COLORS.white} /></Pressable>}
+          <Text style={styles.title}>{isCurrentUser ? "My Profile" : "Profile"}</Text>
+        </View>
         {isCurrentUser && <Pressable onPress={() => router.push("/profile/edit" as Href)} style={styles.iconButton} accessibilityLabel="Edit profile"><Ionicons name="create-outline" size={23} color={COLORS.white} /></Pressable>}
       </View>
       <ProfileHeader profile={profile} />
@@ -33,6 +36,8 @@ function ErrorState({ message, onRetry }: { message: string; onRetry: () => Prom
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: COLORS.background }, content: { paddingTop: 54, paddingBottom: 40 },
   topBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 24, marginBottom: 24 },
+  topBarTitle: { flexDirection: "row", alignItems: "center", gap: 8 },
+  backButton: { marginLeft: -8, padding: 8 },
   title: { color: COLORS.white, fontSize: 28, fontWeight: "800" }, iconButton: { width: 42, height: 42, borderRadius: 21, backgroundColor: COLORS.mutedBackground, alignItems: "center", justifyContent: "center" },
   center: { flex: 1, backgroundColor: COLORS.background, alignItems: "center", justifyContent: "center", padding: 30 }, loading: { color: COLORS.subtitle, marginTop: 12 },
   error: { color: COLORS.white, textAlign: "center", marginTop: 14, lineHeight: 21 }, retry: { color: COLORS.sharedBlue, fontWeight: "700", marginTop: 14 },

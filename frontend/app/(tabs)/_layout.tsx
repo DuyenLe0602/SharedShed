@@ -35,16 +35,6 @@ export default function TabLayout() {
       />
 
       <Tabs.Screen
-        name="browse"
-        options={{
-          title: "Browse",
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="search" size={size} color={color} />
-          ),
-        }}
-      />
-
-      <Tabs.Screen
         name="add"
         options={{
           title: "Add",
@@ -60,6 +50,16 @@ export default function TabLayout() {
           title: "Requests",
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="cube" size={size} color={color} />
+          ),
+        }}
+      />
+
+      <Tabs.Screen
+        name="messages"
+        options={{
+          title: "Messages",
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="chatbubbles" size={size} color={color} />
           ),
         }}
       />

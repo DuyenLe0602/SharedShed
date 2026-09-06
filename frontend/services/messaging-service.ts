@@ -1,9 +1,37 @@
 import { auth, db } from "@/lib/firebase";
 import type { Listing } from "@/types/listing";
-import { addDoc, collection, doc, runTransaction, serverTimestamp, updateDoc } from "firebase/firestore";
+import type { Conversation } from "@/types/messaging";
+import { addDoc, collection, doc, onSnapshot, query, runTransaction, serverTimestamp, updateDoc, where, type FirestoreError } from "firebase/firestore";
 
 function conversationIdFor(listingId: string, borrowerUid: string, ownerUid: string) {
   return `${listingId}_${borrowerUid}_${ownerUid}`;
+}
+
+export function subscribeToCurrentUserConversations(
+  onConversations: (conversations: Conversation[]) => void,
+  onError: (error: FirestoreError) => void,
+) {
+  const user = auth.currentUser;
+  if (!user) throw new Error("You must be signed in to view messages.");
+
+  const conversationsQuery = query(
+    collection(db, "conversations"),
+    where("participantUids", "array-contains", user.uid),
+  );
+
+  return onSnapshot(conversationsQuery, (snapshot) => {
+    const conversations = snapshot.docs
+      .map((conversation) => ({
+        conversationId: conversation.id,
+        ...conversation.data(),
+      } as Conversation))
+      .sort((left, right) => {
+        const leftTime = left.lastMessageAt?.toMillis() ?? left.createdAt?.toMillis() ?? 0;
+        const rightTime = right.lastMessageAt?.toMillis() ?? right.createdAt?.toMillis() ?? 0;
+        return rightTime - leftTime;
+      });
+    onConversations(conversations);
+  }, onError);
 }
 
 export async function getOrCreateListingConversation(listing: Listing) {

@@ -14,6 +14,7 @@ export function useUserProfile(uid?: string) {
     if (!uid || isCurrentUser) return;
     setLoading(true);
     setError(null);
+    setProfile(null);
     try {
       setProfile(await getUserProfile(uid));
     } catch (cause) {
