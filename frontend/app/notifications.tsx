@@ -1,11 +1,50 @@
 import { COLORS } from "@/constants/colors";
-import { StyleSheet, Text, View } from "react-native";
+import { subscribeToNotifications } from "@/services/notifications-service";
+import type { AppNotification } from "@/types/notifications";
+import { useEffect, useState } from "react";
+import { FlatList, StyleSheet, Text, View } from "react-native";
 
 export default function NotificationsScreen() {
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const unsubscribe = subscribeToNotifications(
+      (data) => {
+        setNotifications(data);
+      },
+      (err) => {
+        setError(err.message);
+      },
+    );
+
+    return unsubscribe;
+  }, []);
+
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Notifications</Text>
-      <Text style={styles.subtitle}>Your notifications will appear here.</Text>
+
+      {error ? (
+        <Text style={styles.error}>{error}</Text>
+      ) : (
+        <FlatList
+          data={notifications}
+          keyExtractor={(item) => item.notificationId}
+          renderItem={({ item }) => (
+            <View style={styles.notificationCard}>
+              <Text style={styles.notificationTitle}>{item.title}</Text>
+
+              <Text style={styles.notificationBody}>{item.body}</Text>
+            </View>
+          )}
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              You don't have any notifications yet.
+            </Text>
+          }
+        />
+      )}
     </View>
   );
 }
@@ -28,5 +67,36 @@ const styles = StyleSheet.create({
     color: COLORS.subtitle,
     fontSize: 15,
     marginTop: 8,
+  },
+
+  notificationCard: {
+    borderWidth: 1,
+    borderColor: COLORS.inputBorder,
+    backgroundColor: COLORS.inputBackground,
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 12,
+  },
+
+  notificationTitle: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: "700",
+  },
+
+  notificationBody: {
+    color: COLORS.subtitle,
+    fontSize: 14,
+    marginTop: 6,
+  },
+
+  empty: {
+    color: COLORS.subtitle,
+    marginTop: 20,
+  },
+
+  error: {
+    color: COLORS.danger,
+    marginTop: 10,
   },
 });

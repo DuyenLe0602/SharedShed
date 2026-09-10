@@ -1,6 +1,13 @@
-import { db } from "@/lib/firebase";
-import type { NotificationType } from "@/types/notifications";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { auth, db } from "@/lib/firebase";
+import type { AppNotification, NotificationType } from "@/types/notifications";
+import {
+  addDoc,
+  collection,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  type Unsubscribe,
+} from "firebase/firestore";
 
 type CreateNotificationInput = {
   userId: string;
@@ -37,4 +44,41 @@ export async function createNotification(input: CreateNotificationInput) {
   });
 
   return docRef.id;
+}
+
+export function subscribeToNotifications(
+  onData: (notifications: AppNotification[]) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error("You must be sing in to view your notifications");
+  }
+
+  const notificationsRef = collection(db, "users", user.uid, "notifications");
+
+  const notificationsQuery = query(notificationsRef);
+
+  return onSnapshot(
+    notificationsQuery,
+    (snapshot) => {
+      const notifications = snapshot.docs.map(
+        (item) =>
+          ({
+            notificationId: item.id,
+            ...item.data(),
+          }) as AppNotification,
+      );
+
+      notifications.sort(
+        (a, b) =>
+          (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0),
+      );
+
+      onData(notifications);
+    },
+
+    (error) => onError(error),
+  );
 }
