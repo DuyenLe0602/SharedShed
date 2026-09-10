@@ -1,8 +1,9 @@
 import { COLORS } from "@/constants/colors";
 import { subscribeToNotifications } from "@/services/notifications-service";
 import type { AppNotification } from "@/types/notifications";
+import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { FlatList, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
 export default function NotificationsScreen() {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -32,11 +33,21 @@ export default function NotificationsScreen() {
           data={notifications}
           keyExtractor={(item) => item.notificationId}
           renderItem={({ item }) => (
-            <View style={styles.notificationCard}>
+            <Pressable
+              style={styles.notificationCard}
+              onPress={() => {
+                if (
+                  item.type === "reservation_request" ||
+                  item.type === "reservation_approved" ||
+                  item.type === "reservation_declined"
+                ) {
+                  router.push("/request");
+                }
+              }}
+            >
               <Text style={styles.notificationTitle}>{item.title}</Text>
-
               <Text style={styles.notificationBody}>{item.body}</Text>
-            </View>
+            </Pressable>
           )}
           ListEmptyComponent={
             <Text style={styles.empty}>
