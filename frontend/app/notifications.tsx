@@ -42,6 +42,8 @@ export default function NotificationsScreen() {
                   item.type === "reservation_declined"
                 ) {
                   router.push("/request");
+                } else if (item.type === "new_message") {
+                  router.push("/messages");
                 }
               }}
             >
