@@ -754,3 +754,276 @@ export async function confirmLenderDropoff(
     );
   }
 }
+
+type CompleteBorrowerPickupResult = {
+  success: boolean;
+  lockerId: string;
+  status: "checked_out";
+};
+
+type StartBorrowerReturnResult = {
+  success: boolean;
+  lockerId: string;
+  passcode: string;
+  status: "ready_to_return";
+};
+
+type CompleteBorrowerReturnResult = {
+  success: boolean;
+  lockerId: string;
+  status: "ready_for_retrieval";
+  lenderPasscodeCreated: boolean;
+};
+
+type CompleteLenderRetrievalResult = {
+  success: boolean;
+  lockerId: string;
+  status: "completed";
+};
+
+
+/*
+ * Confirm that the borrower has picked up
+ * the item from the Smart Locker.
+ *
+ * The trusted Cloud Function:
+ * - marks the borrower pickup passcode as used
+ * - changes the reservation to checked_out
+ * - releases the locker
+ */
+export async function confirmBorrowerPickup(
+  reservationId: string,
+): Promise<CompleteBorrowerPickupResult> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error(
+      "You must be signed in to confirm pickup.",
+    );
+  }
+
+  if (!reservationId) {
+    throw new Error(
+      "Reservation ID is required.",
+    );
+  }
+
+  const functions =
+    getFunctions();
+
+  const completePickup =
+    httpsCallable<
+      {
+        reservationId: string;
+      },
+      CompleteBorrowerPickupResult
+    >(
+      functions,
+      "completeBorrowerPickup",
+    );
+
+  try {
+    const result =
+      await completePickup({
+        reservationId,
+      });
+
+    return result.data;
+  } catch (cause) {
+    if (cause instanceof Error) {
+      throw new Error(
+        `Could not confirm Smart Locker pickup: ${cause.message}`,
+      );
+    }
+
+    throw new Error(
+      "Could not confirm Smart Locker pickup.",
+    );
+  }
+}
+
+
+/*
+ * Start the Smart Locker return process.
+ *
+ * The trusted Cloud Function:
+ * - finds an available locker
+ * - assigns it to the reservation
+ * - creates the borrower return passcode
+ * - changes the reservation to ready_to_return
+ */
+export async function startSmartLockerReturn(
+  reservationId: string,
+): Promise<StartBorrowerReturnResult> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error(
+      "You must be signed in to start the return.",
+    );
+  }
+
+  if (!reservationId) {
+    throw new Error(
+      "Reservation ID is required.",
+    );
+  }
+
+  const functions =
+    getFunctions();
+
+  const startReturn =
+    httpsCallable<
+      {
+        reservationId: string;
+      },
+      StartBorrowerReturnResult
+    >(
+      functions,
+      "startBorrowerReturn",
+    );
+
+  try {
+    const result =
+      await startReturn({
+        reservationId,
+      });
+
+    return result.data;
+  } catch (cause) {
+    if (cause instanceof Error) {
+      throw new Error(
+        `Could not start Smart Locker return: ${cause.message}`,
+      );
+    }
+
+    throw new Error(
+      "Could not start Smart Locker return.",
+    );
+  }
+}
+
+
+/*
+ * Confirm that the borrower has returned
+ * the item to the Smart Locker.
+ *
+ * The trusted Cloud Function:
+ * - marks the borrower return passcode as used
+ * - creates the lender retrieval passcode
+ * - changes the reservation to ready_for_retrieval
+ * - marks the locker as occupied
+ */
+export async function confirmBorrowerReturn(
+  reservationId: string,
+): Promise<CompleteBorrowerReturnResult> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error(
+      "You must be signed in to confirm the return.",
+    );
+  }
+
+  if (!reservationId) {
+    throw new Error(
+      "Reservation ID is required.",
+    );
+  }
+
+  const functions =
+    getFunctions();
+
+  const completeReturn =
+    httpsCallable<
+      {
+        reservationId: string;
+      },
+      CompleteBorrowerReturnResult
+    >(
+      functions,
+      "completeBorrowerReturn",
+    );
+
+  try {
+    const result =
+      await completeReturn({
+        reservationId,
+      });
+
+    return result.data;
+  } catch (cause) {
+    if (cause instanceof Error) {
+      throw new Error(
+        `Could not confirm Smart Locker return: ${cause.message}`,
+      );
+    }
+
+    throw new Error(
+      "Could not confirm Smart Locker return.",
+    );
+  }
+}
+
+
+/*
+ * Confirm that the lender has retrieved
+ * the returned item from the Smart Locker.
+ *
+ * This is the final Smart Locker step.
+ *
+ * The trusted Cloud Function:
+ * - marks the lender retrieval passcode as used
+ * - releases the locker
+ * - changes the reservation to completed
+ */
+export async function confirmLenderRetrieval(
+  reservationId: string,
+): Promise<CompleteLenderRetrievalResult> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error(
+      "You must be signed in to confirm retrieval.",
+    );
+  }
+
+  if (!reservationId) {
+    throw new Error(
+      "Reservation ID is required.",
+    );
+  }
+
+  const functions =
+    getFunctions();
+
+  const completeRetrieval =
+    httpsCallable<
+      {
+        reservationId: string;
+      },
+      CompleteLenderRetrievalResult
+    >(
+      functions,
+      "completeLenderRetrieval",
+    );
+
+  try {
+    const result =
+      await completeRetrieval({
+        reservationId,
+      });
+
+    return result.data;
+  } catch (cause) {
+    if (cause instanceof Error) {
+      throw new Error(
+        `Could not confirm Smart Locker retrieval: ${cause.message}`,
+      );
+    }
+
+    throw new Error(
+      "Could not confirm Smart Locker retrieval.",
+    );
+  }
+}

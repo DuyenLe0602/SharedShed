@@ -7,9 +7,10 @@ export type ReservationStatus =
   | "declined"
   | "checked_out"
   | "ready_to_return"
+  | "ready_for_retrieval"
   | "cancelled"
   | "completed";
-
+  
 export type PickupMethod =
   | "in_person"
   | "smart_locker";

@@ -1,6 +1,6 @@
 import * as Crypto from "expo-crypto";
 
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 
 import type {
   Passcode,
@@ -184,6 +184,14 @@ export async function getActivePasscodeForPurpose(
   reservationId: string,
   purpose: PasscodePurpose,
 ): Promise<Passcode | null> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error(
+      "You must be signed in to view a passcode.",
+    );
+  }
+
   if (!reservationId) {
     throw new Error(
       "Reservation ID is required.",
@@ -192,6 +200,12 @@ export async function getActivePasscodeForPurpose(
 
   const passcodeQuery = query(
     collection(db, "passcodes"),
+
+    where(
+      "userUid",
+      "==",
+      user.uid,
+    ),
 
     where(
       "reservationId",
@@ -229,8 +243,6 @@ export async function getActivePasscodeForPurpose(
     ...passcodeDocument.data(),
   } as Passcode;
 }
-
-
 /*
  * Check whether a passcode is still valid.
  *
