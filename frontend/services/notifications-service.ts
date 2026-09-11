@@ -3,9 +3,11 @@ import type { AppNotification, NotificationType } from "@/types/notifications";
 import {
   addDoc,
   collection,
+  doc,
   onSnapshot,
   query,
   serverTimestamp,
+  updateDoc,
   type Unsubscribe,
 } from "firebase/firestore";
 
@@ -81,4 +83,26 @@ export function subscribeToNotifications(
 
     (error) => onError(error),
   );
+}
+
+export async function markNotificationAsRead(
+  notificationId: string,
+): Promise<void> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error("You must be signed in to update notifications.");
+  }
+
+  const notificationRef = doc(
+    db,
+    "users",
+    user.uid,
+    "notifications",
+    notificationId,
+  );
+
+  await updateDoc(notificationRef, {
+    read: true,
+  });
 }

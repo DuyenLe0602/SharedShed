@@ -2,9 +2,11 @@ import ListingCard from "@/components/listings/ListingCard";
 import { COLORS } from "@/constants/colors";
 import { LISTING_CATEGORIES, listingCategoryLabel } from "@/constants/listings";
 import { useListings } from "@/hooks/useListings";
+import { subscribeToNotifications } from "@/services/notifications-service";
+import type { AppNotification } from "@/types/notifications";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -25,6 +27,25 @@ export default function HomeScreen() {
   const { listings, loading, error } = useListings();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+
+  const unreadCount = notifications.filter(
+    (notification) => !notification.read,
+  ).length;
+
+  useEffect(() => {
+    const unsubscribe = subscribeToNotifications(
+      (data) => {
+        setNotifications(data);
+      },
+      (error) => {
+        console.error("Notification subscription error:", error);
+      },
+    );
+
+    return unsubscribe;
+  }, []);
+
   const filtered = useMemo(() => {
     const search = searchQuery.trim().toLowerCase();
     return listings.filter(
@@ -71,6 +92,14 @@ export default function HomeScreen() {
                   size={26}
                   color={COLORS.white}
                 />
+
+                {unreadCount > 0 && (
+                  <View style={styles.notificationBadge}>
+                    <Text style={styles.notificationBadgeText}>
+                      {unreadCount > 9 ? "9+" : unreadCount}
+                    </Text>
+                  </View>
+                )}
               </Pressable>
             </View>
 
@@ -201,5 +230,28 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  notificationButton: { padding: 6 },
+
+  notificationButton: {
+    padding: 6,
+    position: "relative",
+  },
+
+  notificationBadge: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.danger,
+    paddingHorizontal: 4,
+  },
+
+  notificationBadgeText: {
+    color: COLORS.white,
+    fontSize: 10,
+    fontWeight: "700",
+  },
 });

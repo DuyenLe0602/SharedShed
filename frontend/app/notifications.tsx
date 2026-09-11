@@ -1,5 +1,8 @@
 import { COLORS } from "@/constants/colors";
-import { subscribeToNotifications } from "@/services/notifications-service";
+import {
+  markNotificationAsRead,
+  subscribeToNotifications,
+} from "@/services/notifications-service";
 import type { AppNotification } from "@/types/notifications";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
@@ -35,7 +38,9 @@ export default function NotificationsScreen() {
           renderItem={({ item }) => (
             <Pressable
               style={styles.notificationCard}
-              onPress={() => {
+              onPress={async () => {
+                await markNotificationAsRead(item.notificationId);
+
                 if (
                   item.type === "reservation_request" ||
                   item.type === "reservation_approved" ||
@@ -74,6 +79,7 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     fontSize: 30,
     fontWeight: "800",
+    marginBottom: 16,
   },
 
   subtitle: {
