@@ -1,9 +1,16 @@
 import { COLORS } from "@/constants/colors";
 import { useListing } from "@/hooks/useListing";
-import { updateReservationStatus } from "@/services/reservation-service";
+import { getActivePasscodeForPurpose } from "@/services/passcode-service";
+import {
+    confirmBorrowerPickup,
+    confirmBorrowerReturn,
+    startSmartLockerReturn,
+    updateReservationStatus,
+} from "@/services/reservation-service";
+import type { Passcode } from "@/types/passcode";
 import type { Reservation } from "@/types/reservation";
 import { Image } from "expo-image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
     ActivityIndicator,
     Alert,
@@ -24,7 +31,83 @@ export default function BorrowingReservationCard({
         reservation.listingId,
     );
 
-    const [returning, setReturning] = useState(false);
+    const [activePasscode, setActivePasscode] =
+        useState<Passcode | null>(null);
+
+    const [loadingPasscode, setLoadingPasscode] =
+        useState(false);
+
+    const [confirmingPickup, setConfirmingPickup] =
+        useState(false);
+
+    const [returning, setReturning] =
+        useState(false);
+
+    const [confirmingReturn, setConfirmingReturn] =
+        useState(false);
+
+    /*
+     * Load the passcode needed for the
+     * borrower's current Smart Locker stage.
+     */
+    useEffect(() => {
+        let cancelled = false;
+
+        const loadPasscode = async () => {
+            /*
+             * Borrower needs a pickup code when
+             * the lender has dropped off the item.
+             */
+            if (
+                reservation.status !== "ready_for_pickup" &&
+                reservation.status !== "ready_to_return"
+            ) {
+                setActivePasscode(null);
+                return;
+            }
+
+            setLoadingPasscode(true);
+
+            try {
+                const purpose =
+                    reservation.status === "ready_for_pickup"
+                        ? "borrower_pickup"
+                        : "borrower_return";
+
+                const passcode =
+                    await getActivePasscodeForPurpose(
+                        reservation.reservationId,
+                        purpose,
+                    );
+
+                if (!cancelled) {
+                    setActivePasscode(passcode);
+                }
+            } catch (cause) {
+                if (!cancelled) {
+                    setActivePasscode(null);
+
+                    console.error(
+                        "Could not load borrower passcode:",
+                        cause,
+                    );
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoadingPasscode(false);
+                }
+            }
+        };
+
+        void loadPasscode();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [
+        reservation.reservationId,
+        reservation.status,
+    ]);
 
     if (loading) {
         return (
@@ -47,17 +130,62 @@ export default function BorrowingReservationCard({
         );
     }
 
+    /*
+     * Borrower confirms they removed the
+     * item from the Smart Locker.
+     */
+    const handleConfirmPickup = async () => {
+        setConfirmingPickup(true);
+
+        try {
+            await confirmBorrowerPickup(
+                reservation.reservationId,
+            );
+
+            setActivePasscode(null);
+        } catch (cause) {
+            Alert.alert(
+                "Could not confirm pickup",
+                cause instanceof Error
+                    ? cause.message
+                    : "Please try again.",
+            );
+        } finally {
+            setConfirmingPickup(false);
+        }
+    };
+
+    /*
+     * Borrower is ready to return the item.
+     *
+     * Smart Locker:
+     * - backend finds an available locker
+     * - creates borrower return passcode
+     * - changes status to ready_to_return
+     *
+     * In person:
+     * - only changes reservation status
+     */
     const handleReadyToReturn = async () => {
         setReturning(true);
 
         try {
-            await updateReservationStatus(
-                reservation.reservationId,
-                "ready_to_return",
-            );
+            if (
+                reservation.pickupMethod ===
+                "smart_locker"
+            ) {
+                await startSmartLockerReturn(
+                    reservation.reservationId,
+                );
+            } else {
+                await updateReservationStatus(
+                    reservation.reservationId,
+                    "ready_to_return",
+                );
+            }
         } catch (cause) {
             Alert.alert(
-                "Could not update reservation",
+                "Could not start return",
                 cause instanceof Error
                     ? cause.message
                     : "Please try again.",
@@ -67,17 +195,54 @@ export default function BorrowingReservationCard({
         }
     };
 
+    /*
+     * Borrower confirms the item has been
+     * placed back inside the Smart Locker.
+     */
+    const handleConfirmReturn = async () => {
+        setConfirmingReturn(true);
+
+        try {
+            await confirmBorrowerReturn(
+                reservation.reservationId,
+            );
+
+            setActivePasscode(null);
+        } catch (cause) {
+            Alert.alert(
+                "Could not confirm drop-off",
+                cause instanceof Error
+                    ? cause.message
+                    : "Please try again.",
+            );
+        } finally {
+            setConfirmingReturn(false);
+        }
+    };
+
+    const showPickupLocker =
+        reservation.pickupMethod === "smart_locker" &&
+        reservation.status === "ready_for_pickup";
+
+    const showReturnLocker =
+        reservation.pickupMethod === "smart_locker" &&
+        reservation.status === "ready_to_return";
+
     return (
         <View style={styles.card}>
             <View style={styles.topRow}>
                 <Image
-                    source={{ uri: listing.imageUrls?.[0] }}
+                    source={{
+                        uri: listing.imageUrls?.[0],
+                    }}
                     style={styles.image}
                     contentFit="cover"
                 />
 
                 <View style={styles.mainInfo}>
-                    <Text style={styles.title}>{listing.title}</Text>
+                    <Text style={styles.title}>
+                        {listing.title}
+                    </Text>
 
                     <Text style={styles.roleLabel}>
                         Your borrowing request
@@ -87,32 +252,123 @@ export default function BorrowingReservationCard({
                         style={[
                             styles.status,
                             {
-                                color: getStatusColor(reservation.status),
+                                color: getStatusColor(
+                                    reservation.status,
+                                ),
                             },
                         ]}
                     >
-                        {getStatusText(reservation.status)}
+                        {getStatusText(
+                            reservation.status,
+                        )}
                     </Text>
                 </View>
             </View>
 
             <View style={styles.divider} />
 
-            <Text style={styles.label}>Requested dates</Text>
+            <Text style={styles.label}>
+                Requested dates
+            </Text>
 
             <Text style={styles.value}>
-                {reservation.startDate} – {reservation.endDate}
+                {reservation.startDate} –{" "}
+                {reservation.endDate}
             </Text>
 
             <Text style={styles.statusMessage}>
-                {getStatusMessage(reservation.status)}
+                {getStatusMessage(
+                    reservation.status,
+                )}
             </Text>
+
+            {showPickupLocker && (
+                <View style={styles.lockerSection}>
+                    <View style={styles.divider} />
+
+                    <Text style={styles.sectionTitle}>
+                        Smart Locker Pickup
+                    </Text>
+
+                    <Text style={styles.label}>
+                        Assigned Locker
+                    </Text>
+
+                    <Text style={styles.lockerValue}>
+                        {formatLockerId(
+                            reservation.lockerId,
+                        )}
+                    </Text>
+
+                    <Text style={styles.label}>
+                        Pickup Passcode
+                    </Text>
+
+                    {loadingPasscode ? (
+                        <ActivityIndicator
+                            color={COLORS.sharedBlue}
+                            size="small"
+                            style={styles.passcodeLoading}
+                        />
+                    ) : activePasscode ? (
+                        <>
+                            <Text style={styles.passcode}>
+                                {activePasscode.code}
+                            </Text>
+
+                            <Text style={styles.expiration}>
+                                Expires{" "}
+                                {formatExpiration(
+                                    activePasscode,
+                                )}
+                            </Text>
+                        </>
+                    ) : (
+                        <Text style={styles.passcodeUnavailable}>
+                            Pickup passcode is not available.
+                        </Text>
+                    )}
+
+                    <Pressable
+                        style={[
+                            styles.actionButton,
+                            (!activePasscode ||
+                                confirmingPickup) &&
+                                styles.disabledButton,
+                        ]}
+                        disabled={
+                            !activePasscode ||
+                            confirmingPickup
+                        }
+                        onPress={() =>
+                            void handleConfirmPickup()
+                        }
+                    >
+                        {confirmingPickup ? (
+                            <ActivityIndicator
+                                color={COLORS.buttonText}
+                                size="small"
+                            />
+                        ) : (
+                            <Text
+                                style={
+                                    styles.actionButtonText
+                                }
+                            >
+                                Confirm Picked Up
+                            </Text>
+                        )}
+                    </Pressable>
+                </View>
+            )}
 
             {reservation.status === "checked_out" && (
                 <Pressable
-                    style={styles.returnButton}
+                    style={styles.actionButton}
                     disabled={returning}
-                    onPress={() => void handleReadyToReturn()}
+                    onPress={() =>
+                        void handleReadyToReturn()
+                    }
                 >
                     {returning ? (
                         <ActivityIndicator
@@ -120,23 +376,140 @@ export default function BorrowingReservationCard({
                             size="small"
                         />
                     ) : (
-                        <Text style={styles.returnButtonText}>
+                        <Text
+                            style={
+                                styles.actionButtonText
+                            }
+                        >
                             Ready to Return
                         </Text>
                     )}
                 </Pressable>
             )}
+
+            {showReturnLocker && (
+                <View style={styles.lockerSection}>
+                    <View style={styles.divider} />
+
+                    <Text style={styles.sectionTitle}>
+                        Smart Locker Return
+                    </Text>
+
+                    <Text style={styles.label}>
+                        Return Locker
+                    </Text>
+
+                    <Text style={styles.lockerValue}>
+                        {formatLockerId(
+                            reservation.lockerId,
+                        )}
+                    </Text>
+
+                    <Text style={styles.label}>
+                        Return Passcode
+                    </Text>
+
+                    {loadingPasscode ? (
+                        <ActivityIndicator
+                            color={COLORS.sharedBlue}
+                            size="small"
+                            style={styles.passcodeLoading}
+                        />
+                    ) : activePasscode ? (
+                        <>
+                            <Text style={styles.passcode}>
+                                {activePasscode.code}
+                            </Text>
+
+                            <Text style={styles.expiration}>
+                                Expires{" "}
+                                {formatExpiration(
+                                    activePasscode,
+                                )}
+                            </Text>
+                        </>
+                    ) : (
+                        <Text style={styles.passcodeUnavailable}>
+                            Return passcode is not available.
+                        </Text>
+                    )}
+
+                    <Pressable
+                        style={[
+                            styles.actionButton,
+                            (!activePasscode ||
+                                confirmingReturn) &&
+                                styles.disabledButton,
+                        ]}
+                        disabled={
+                            !activePasscode ||
+                            confirmingReturn
+                        }
+                        onPress={() =>
+                            void handleConfirmReturn()
+                        }
+                    >
+                        {confirmingReturn ? (
+                            <ActivityIndicator
+                                color={COLORS.buttonText}
+                                size="small"
+                            />
+                        ) : (
+                            <Text
+                                style={
+                                    styles.actionButtonText
+                                }
+                            >
+                                Confirm Drop-Off
+                            </Text>
+                        )}
+                    </Pressable>
+                </View>
+            )}
         </View>
     );
 }
 
-function getStatusText(status: Reservation["status"]) {
+function formatLockerId(
+    lockerId: string | null,
+) {
+    if (!lockerId) {
+        return "Not assigned";
+    }
+
+    const lockerNumber =
+        lockerId.replace(
+            "locker_",
+            "",
+        );
+
+    return `Locker ${lockerNumber}`;
+}
+
+function formatExpiration(
+    passcode: Passcode,
+) {
+    if (!passcode.expiresAt) {
+        return "Unknown";
+    }
+
+    return passcode.expiresAt
+        .toDate()
+        .toLocaleString();
+}
+
+function getStatusText(
+    status: Reservation["status"],
+) {
     switch (status) {
         case "pending":
-            return "Pending approval";
+            return "Pending Approval";
 
         case "approved":
             return "Approved";
+
+        case "ready_for_pickup":
+            return "Ready for Pickup";
 
         case "declined":
             return "Declined";
@@ -144,26 +517,35 @@ function getStatusText(status: Reservation["status"]) {
         case "cancelled":
             return "Cancelled";
 
-        case "completed":
-            return "Completed";
         case "checked_out":
             return "Checked Out";
 
         case "ready_to_return":
             return "Ready to Return";
 
+        case "ready_for_retrieval":
+            return "Returned to Locker";
+
+        case "completed":
+            return "Completed";
+
         default:
             return status;
     }
 }
 
-function getStatusMessage(status: Reservation["status"]) {
+function getStatusMessage(
+    status: Reservation["status"],
+) {
     switch (status) {
         case "pending":
             return "The lender has not responded yet.";
 
         case "approved":
-            return "The lender approved your request.";
+            return "The lender approved your request and is preparing the item.";
+
+        case "ready_for_pickup":
+            return "The lender placed the item in the Smart Locker. Use your pickup passcode to collect it.";
 
         case "declined":
             return "The lender declined your request.";
@@ -171,23 +553,30 @@ function getStatusMessage(status: Reservation["status"]) {
         case "cancelled":
             return "This reservation was cancelled.";
 
-        case "completed":
-            return "This reservation is complete.";
-
         case "checked_out":
             return "You currently have this item.";
 
         case "ready_to_return":
-            return "The lender has been notified that the item is ready to return.";
+            return "Use your return passcode to place the item inside the assigned Smart Locker.";
+
+        case "ready_for_retrieval":
+            return "Your return is complete. The lender has been notified to retrieve the item.";
+
+        case "completed":
+            return "This reservation is complete.";
 
         default:
             return "";
     }
 }
 
-function getStatusColor(status: Reservation["status"]) {
+function getStatusColor(
+    status: Reservation["status"],
+) {
     switch (status) {
         case "approved":
+        case "ready_for_pickup":
+        case "completed":
             return COLORS.success;
 
         case "declined":
@@ -272,23 +661,71 @@ const styles = StyleSheet.create({
         marginTop: 14,
     },
 
-    error: {
-        color: COLORS.white,
-        textAlign: "center",
+    lockerSection: {
+        marginTop: 4,
     },
 
-    returnButton: {
+    sectionTitle: {
+        color: COLORS.sharedBlue,
+        fontSize: 16,
+        fontWeight: "800",
+        marginBottom: 14,
+    },
+
+    lockerValue: {
+        color: COLORS.white,
+        fontSize: 16,
+        fontWeight: "700",
+        marginTop: 4,
+        marginBottom: 16,
+    },
+
+    passcode: {
+        color: COLORS.shedYellow,
+        fontSize: 30,
+        fontWeight: "900",
+        letterSpacing: 5,
+        marginTop: 6,
+    },
+
+    expiration: {
+        color: COLORS.subtitle,
+        fontSize: 12,
+        marginTop: 5,
+    },
+
+    passcodeLoading: {
+        alignSelf: "flex-start",
+        marginTop: 10,
+    },
+
+    passcodeUnavailable: {
+        color: COLORS.subtitle,
+        fontSize: 14,
+        marginTop: 6,
+    },
+
+    actionButton: {
         backgroundColor: COLORS.sharedBlue,
         borderRadius: 10,
         alignItems: "center",
         justifyContent: "center",
         paddingVertical: 12,
-        marginTop: 14,
+        marginTop: 16,
     },
 
-    returnButtonText: {
+    disabledButton: {
+        opacity: 0.5,
+    },
+
+    actionButtonText: {
         color: COLORS.buttonText,
         fontSize: 14,
         fontWeight: "800",
+    },
+
+    error: {
+        color: COLORS.white,
+        textAlign: "center",
     },
 });

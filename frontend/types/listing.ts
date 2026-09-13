@@ -1,9 +1,27 @@
 import type { Timestamp } from "firebase/firestore";
 
-export type ListingCondition = "New" | "Like New" | "Good" | "Fair" | "Poor";
-export type ListingCategory = "power_tools" | "hand_tools" | "measuring_testing" | "access_equipment" | "lifting_moving" | "cleaning_equipment" | "safety_equipment" | "other";
-export type PickupMethod = "in_person" | "smart_locker";
-export type ListingStatus = "available" | "paused" | "reserved" | "archived";
+export type ListingCondition =
+  | "New"
+  | "Like New"
+  | "Good"
+  | "Fair"
+  | "Poor";
+
+export type ListingCategory =
+  | "power_tools"
+  | "hand_tools"
+  | "measuring_testing"
+  | "access_equipment"
+  | "lifting_moving"
+  | "cleaning_equipment"
+  | "safety_equipment"
+  | "other";
+
+export type ListingStatus =
+  | "available"
+  | "paused"
+  | "reserved"
+  | "archived";
 
 export type UnavailableDateRange = {
   startDate: string;
@@ -14,6 +32,7 @@ export type UnavailableDateRange = {
 
 export type Listing = {
   listingId: string;
+
   ownerUid: string;
   ownerUsername: string;
   ownerDisplayName: string;
@@ -21,29 +40,42 @@ export type Listing = {
   ownerRating: number | null;
   ownerReviewCount: number;
   ownerMemberSince: Timestamp;
+
   title: string;
   description: string;
   category: ListingCategory;
   condition: ListingCondition;
+
   ratePerDay: number;
   deposit: number | null;
-  pickupMethod: PickupMethod;
+
+  // If true, borrower must use the smart locker.
+  // If false, borrower may choose locker or in-person pickup.
+  lockerOnly: boolean;
+
   imageUrls: string[];
+
   unavailableDateRanges: UnavailableDateRange[];
+
   createdAt: Timestamp;
   updatedAt: Timestamp;
+
   status: ListingStatus;
+
   averageRating: number | null;
   reviewCount: number;
 };
 
 export type ListingDraft = Pick<
   Listing,
-  "title" | "description" | "condition" | "pickupMethod"
+  "title" | "description" | "condition" | "lockerOnly"
 > & {
   category: ListingCategory | "";
   ratePerDay: string;
   deposit: string;
 };
 
-export type LocalListingImage = { uri: string; mimeType?: string };
+export type LocalListingImage = {
+  uri: string;
+  mimeType?: string;
+};
