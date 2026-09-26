@@ -64,6 +64,8 @@ export async function requestListingDates(
 
   const reservationRef = doc(collection(db, "reservations"));
 
+  let listingOwnerUid = "";
+
   await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(listingRef);
 
@@ -76,6 +78,8 @@ export async function requestListingDates(
 
       ...snapshot.data(),
     } as Listing;
+
+    listingOwnerUid = listing.ownerUid;
 
     if (listing.status !== "available") {
       throw new Error("This item is not currently available.");
@@ -159,6 +163,16 @@ export async function requestListingDates(
 
       updatedAt: serverTimestamp(),
     });
+  });
+
+  await createNotification({
+    userId: listingOwnerUid,
+    type: "reservation_request",
+    title: "New reservation request",
+    body: "Someone requested your listing.",
+    reservationId: reservationRef.id,
+    listingId,
+    relatedUserId: user.uid,
   });
 
   return reservationRef.id;
