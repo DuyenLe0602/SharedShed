@@ -57,7 +57,7 @@ export default function AddListingScreen() {
     }
 
     try {
-      router.navigate("/browse");
+      router.navigate("/home");
     } catch (error) {
       console.error("[AddListing] Navigation failed", error);
 

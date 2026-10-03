@@ -69,24 +69,22 @@ export default function ProfileAvatar({
 
   return (
     <Pressable
-      disabled={!editable}
+      disabled={!editable && !onPress}
       onPress={onPress}
-      accessibilityRole={editable ? "button" : "image"}
+      accessibilityRole={editable || onPress ? "button" : "image"}
       accessibilityLabel={
         editable
           ? "Change profile photo"
-          : `${safeDisplayName}'s profile photo`
+          : onPress
+            ? `View ${safeDisplayName}'s profile`
+            : `${safeDisplayName}'s profile photo`
       }
     >
       {avatar}
 
       {editable && (
         <View style={styles.editBadge}>
-          <Ionicons
-            name="camera"
-            size={17}
-            color={COLORS.buttonText}
-          />
+          <Ionicons name="camera" size={17} color={COLORS.buttonText} />
         </View>
       )}
     </Pressable>
