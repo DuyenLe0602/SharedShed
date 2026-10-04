@@ -45,6 +45,10 @@ export type Listing = {
   description: string;
   category: ListingCategory;
   condition: ListingCondition;
+  location?: {
+    latitude: number;
+    longitude: number;
+  };
 
   ratePerDay: number;
   deposit: number | null;
@@ -73,6 +77,10 @@ export type ListingDraft = Pick<
   category: ListingCategory | "";
   ratePerDay: string;
   deposit: string;
+  location?: {
+    latitude: number;
+    longitude: number;
+  };
 };
 
 export type LocalListingImage = {

@@ -5,6 +5,7 @@ import {
   LISTING_CATEGORIES,
   LISTING_CONDITIONS,
 } from "@/constants/listings";
+import { getCurrentCoordinates } from "@/services/location-service";
 import type {
   ListingDraft,
   LocalListingImage,
@@ -54,6 +55,26 @@ export default function ListingForm({
       ...current,
       [field]: value,
     }));
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+
+  async function handleUseLocation() {
+    setLocating(true);
+    setLocationError(null);
+
+    try {
+      const coordinates = await getCurrentCoordinates();
+      set("location", coordinates);
+    } catch (error) {
+      setLocationError(
+        error instanceof Error
+          ? error.message
+          : "Could not get your location. Please try again.",
+      );
+    } finally {
+      setLocating(false);
+    }
+  }
 
   return (
     <View style={styles.form}>
@@ -187,14 +208,14 @@ export default function ListingForm({
         style={[
           styles.pickup,
           !draft.lockerOnly &&
-            styles.pickupSelected,
+          styles.pickupSelected,
         ]}
       >
         <View
           style={[
             styles.radio,
             !draft.lockerOnly &&
-              styles.radioSelected,
+            styles.radioSelected,
           ]}
         >
           {!draft.lockerOnly && (
@@ -231,14 +252,14 @@ export default function ListingForm({
         style={[
           styles.pickup,
           draft.lockerOnly &&
-            styles.pickupSelected,
+          styles.pickupSelected,
         ]}
       >
         <View
           style={[
             styles.radio,
             draft.lockerOnly &&
-              styles.radioSelected,
+            styles.radioSelected,
           ]}
         >
           {draft.lockerOnly && (
@@ -285,9 +306,33 @@ export default function ListingForm({
         </View>
       )}
 
+      <FieldLabel text="Item location (optional)" />
+
+      <Text style={styles.pickupDescription}>
+        Use this while you are at the item&apos;s location.
+      </Text>
+
+      <CustomButton
+        title={draft.location ? "Update location" : "Use my location"}
+        onPress={() => void handleUseLocation()}
+        loading={locating}
+        disabled={publishing}
+      />
+
+      {draft.location && (
+        <Text style={styles.pickupDescription}>
+          Location added.
+        </Text>
+      )}
+
+      {locationError && (
+        <Text style={styles.noticeText}>{locationError}</Text>
+      )}
+
       <CustomButton
         title="Publish Listing"
         loading={publishing}
+        disabled={locating}
         onPress={() =>
           void onPublish(
             draft,
@@ -326,14 +371,14 @@ function Choice({
       style={[
         styles.chip,
         selected &&
-          styles.chipSelected,
+        styles.chipSelected,
       ]}
     >
       <Text
         style={[
           styles.chipText,
           selected &&
-            styles.chipTextSelected,
+          styles.chipTextSelected,
         ]}
       >
         {label}

@@ -1,4 +1,4 @@
-rules_version = '2';
+rules_version = '3';
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -106,6 +106,172 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+
+      match /notifications/{notificationId} {
+
+  allow read: if signedInAs(uid);
+
+  allow create: if request.auth != null
+
+    && request.resource.data.keys().hasOnly([
+      'userId',
+      'type',
+      'title',
+      'body',
+      'read',
+      'createdAt',
+      'conversationId',
+      'reservationId',
+      'listingId',
+      'relatedUserId'
+    ])
+
+    && request.resource.data.userId == uid
+
+    && request.resource.data.relatedUserId ==
+      request.auth.uid
+
+    && request.resource.data.read == false
+
+    && request.resource.data.createdAt is timestamp
+
+    && (
+
+      // CASE 1:
+      // Borrower sends reservation request notification to owner
+      (
+        request.resource.data.type ==
+          'reservation_request'
+
+        && request.resource.data.reservationId is string
+        && request.resource.data.listingId is string
+
+        && exists(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        )
+
+        && get(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        ).data.listingId ==
+          request.resource.data.listingId
+
+        && get(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        ).data.ownerUid == uid
+
+        && get(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        ).data.borrowerUid ==
+          request.auth.uid
+
+        && get(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        ).data.status == 'pending'
+      )
+
+      ||
+
+      // CASE 2:
+      // Owner sends approved notification to borrower
+      (
+        request.resource.data.type ==
+          'reservation_approved'
+
+        && request.resource.data.reservationId is string
+        && request.resource.data.listingId is string
+
+        && exists(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        )
+
+        && get(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        ).data.listingId ==
+          request.resource.data.listingId
+
+        && get(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        ).data.borrowerUid == uid
+
+        && get(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        ).data.ownerUid ==
+          request.auth.uid
+
+        && get(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        ).data.status == 'approved'
+      )
+
+      ||
+
+      // CASE 3:
+      // Owner sends declined notification to borrower
+      (
+        request.resource.data.type ==
+          'reservation_declined'
+
+        && request.resource.data.reservationId is string
+        && request.resource.data.listingId is string
+
+        && exists(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        )
+
+        && get(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        ).data.listingId ==
+          request.resource.data.listingId
+
+        && get(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        ).data.borrowerUid == uid
+
+        && get(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        ).data.ownerUid ==
+          request.auth.uid
+
+        && get(
+          /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+        ).data.status == 'declined'
+      )
+
+      ||
+
+      // CASE 4:
+      // One conversation participant sends a message notification
+      // to the other participant
+      (
+        request.resource.data.type == 'new_message'
+
+        && request.resource.data.conversationId
+          is string
+
+        && exists(
+          /databases/$(database)/documents/conversations/$(request.resource.data.conversationId)
+        )
+
+        && request.auth.uid in get(
+          /databases/$(database)/documents/conversations/$(request.resource.data.conversationId)
+        ).data.participantUids
+
+        && uid in get(
+          /databases/$(database)/documents/conversations/$(request.resource.data.conversationId)
+        ).data.participantUids
+
+        && uid != request.auth.uid
+      )
+    );
+
+  allow update: if signedInAs(uid)
+    && request.resource.data
+      .diff(resource.data)
+      .affectedKeys()
+      .hasOnly(['read']);
+
+  allow delete: if false;
+}
     }
 
 
@@ -142,6 +308,27 @@ service cloud.firestore {
     // LISTING VALIDATION
     // =========================================================
 
+    function validListingPickupPolicy(data) {
+      return (data.keys().hasAny(['lockerOnly'])
+          && data.lockerOnly is bool)
+        || (!data.keys().hasAny(['lockerOnly'])
+          && data.get('pickupMethod', '') == 'in_person');
+    }
+
+    function validListingLocation(data) {
+      return !data.keys().hasAny(['location'])
+        || (
+          data.location is map
+          && data.location.keys().hasOnly(['latitude', 'longitude'])
+          && data.location.latitude is number
+          && data.location.longitude is number
+          && data.location.latitude >= -90
+          && data.location.latitude <= 90
+          && data.location.longitude >= -180
+          && data.location.longitude <= 180
+        );
+    }
+
     function validListing(data, listingId, uid) {
       return data.listingId == listingId
         && data.ownerUid == uid
@@ -175,7 +362,8 @@ service cloud.firestore {
           )
         )
 
-        && data.lockerOnly is bool
+        && validListingPickupPolicy(data)
+        && validListingLocation(data)
 
         && data.imageUrls is list
         && data.imageUrls.size() >= 1
@@ -268,6 +456,7 @@ service cloud.firestore {
           'condition',
           'ratePerDay',
           'deposit',
+          'location',
           'lockerOnly',
           'imageUrls',
           'unavailableDateRanges',
@@ -334,6 +523,7 @@ service cloud.firestore {
                 'condition',
                 'ratePerDay',
                 'deposit',
+                'location',
                 'lockerOnly',
                 'imageUrls',
                 'unavailableDateRanges',
@@ -398,7 +588,9 @@ service cloud.firestore {
             resource.data.participantUids
         );
 
-      allow list: if false;
+      allow list: if request.auth != null
+  && request.auth.uid in
+    resource.data.participantUids;
 
       allow create: if request.auth != null
 
@@ -577,10 +769,14 @@ service cloud.firestore {
         // Locker is assigned later by trusted backend.
         && request.resource.data.lockerId == null
 
+        && validListingPickupPolicy(getAfter(
+          /databases/$(database)/documents/listings/$(request.resource.data.listingId)
+        ).data)
+
         && (
           !getAfter(
             /databases/$(database)/documents/listings/$(request.resource.data.listingId)
-          ).data.lockerOnly
+          ).data.get('lockerOnly', false)
 
           ||
 
@@ -601,8 +797,8 @@ service cloud.firestore {
             'updatedAt'
           ])
 
-        && request.resource.data.lockerId ==
-          resource.data.lockerId
+        && request.resource.data.get('lockerId', null) ==
+          resource.data.get('lockerId', null)
 
         && (
 
@@ -671,6 +867,142 @@ service cloud.firestore {
 
 
       allow delete: if false;
+
+            // =========================================================
+      // CONDITION LOGS
+      // =========================================================
+
+      match /conditionLogs/{stage} {
+
+        // Owner and borrower may view condition logs
+        // belonging to their reservation.
+        allow read: if request.auth != null
+          && exists(
+            /databases/$(database)/documents/reservations/$(reservationId)
+          )
+          && (
+            request.auth.uid ==
+              get(
+                /databases/$(database)/documents/reservations/$(reservationId)
+              ).data.ownerUid
+
+            ||
+
+            request.auth.uid ==
+              get(
+                /databases/$(database)/documents/reservations/$(reservationId)
+              ).data.borrowerUid
+          );
+
+
+        allow create: if request.auth != null
+
+          && exists(
+            /databases/$(database)/documents/reservations/$(reservationId)
+          )
+
+          // Only the fields defined by our ConditionLog type.
+          && request.resource.data.keys().hasOnly([
+            'reservationId',
+            'listingId',
+            'stage',
+            'createdByUid',
+            'condition',
+            'notes',
+            'photos',
+            'createdAt'
+          ])
+
+          // Condition log must belong to this reservation.
+          && request.resource.data.reservationId ==
+            reservationId
+
+          // Document ID and stage must match.
+          && request.resource.data.stage ==
+            stage
+
+          && stage in [
+            'before_handoff',
+            'before_return'
+          ]
+
+          // Listing must match the reservation.
+          && request.resource.data.listingId ==
+            get(
+              /databases/$(database)/documents/reservations/$(reservationId)
+            ).data.listingId
+
+          // User cannot create a log pretending to be someone else.
+          && request.resource.data.createdByUid ==
+            request.auth.uid
+
+          // Valid condition value.
+          && request.resource.data.condition in [
+            'excellent',
+            'good',
+            'fair',
+            'damaged'
+          ]
+
+          // Notes validation.
+          && request.resource.data.notes is string
+          && request.resource.data.notes.size() <= 1000
+
+          // Require at least one condition photo.
+          && request.resource.data.photos is list
+          && request.resource.data.photos.size() >= 1
+          && request.resource.data.photos.size() <= 5
+
+          && request.resource.data.createdAt is timestamp
+
+          && (
+
+            // ===================================================
+            // BEFORE HANDOFF
+            // ===================================================
+            // Only the owner can document the item before
+            // giving it to the borrower.
+            (
+              stage == 'before_handoff'
+
+              && request.auth.uid ==
+                get(
+                  /databases/$(database)/documents/reservations/$(reservationId)
+                ).data.ownerUid
+
+              && get(
+                /databases/$(database)/documents/reservations/$(reservationId)
+              ).data.status == 'approved'
+            )
+
+            ||
+
+            // ===================================================
+            // BEFORE RETURN
+            // ===================================================
+            // Only the borrower can document the item before
+            // returning it.
+            (
+              stage == 'before_return'
+
+              && request.auth.uid ==
+                get(
+                  /databases/$(database)/documents/reservations/$(reservationId)
+                ).data.borrowerUid
+
+              && get(
+                /databases/$(database)/documents/reservations/$(reservationId)
+              ).data.status == 'checked_out'
+            )
+          );
+
+
+        // Condition logs act as evidence.
+        // Once submitted they cannot be modified or deleted.
+        allow update: if false;
+
+        allow delete: if false;
+      }
     }
 
 
@@ -710,27 +1042,22 @@ service cloud.firestore {
     // PASSCODES
     // =========================================================
 
-    match /passcodes/{passcodeId} {
+            match /passcodes/{passcodeId} {
 
-      // Owner/borrower may read passcodes belonging
-      // to their reservation.
+      // A signed-in user may only read
+      // passcodes that belong to them.
       allow read: if request.auth != null
-        && isReservationParticipant(
-          resource.data.reservationId
-        );
+        && resource.data.userUid ==
+          request.auth.uid;
 
-      // Passcodes are generated and changed only by
-      // trusted backend code using Firebase Admin SDK.
-      //
-      // Admin SDK bypasses client security rules.
+      // Passcodes are generated and changed only
+      // by trusted backend Cloud Functions.
       allow create: if false;
-
       allow update: if false;
-
       allow delete: if false;
     }
 
-
+    
     // =========================================================
     // LOCKERS
     // =========================================================

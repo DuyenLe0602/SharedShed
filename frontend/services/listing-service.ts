@@ -1,10 +1,10 @@
 import { auth, db, storage } from "@/lib/firebase";
-import type { UserProfile } from "@/types/user-profile";
 import type {
   Listing,
   ListingDraft,
   LocalListingImage,
 } from "@/types/listing";
+import type { UserProfile } from "@/types/user-profile";
 
 import {
   collection,
@@ -40,6 +40,7 @@ const ALLOWED_LISTING_FIELDS = [
   "condition",
   "ratePerDay",
   "deposit",
+  "location",
   "lockerOnly",
   "imageUrls",
   "unavailableDateRanges",
@@ -153,16 +154,16 @@ function auditListingCreateRules(
     [
       "title is string (3..80)",
       typeof listing.title === "string" &&
-        listing.title.length >= 3 &&
-        listing.title.length <= 80,
+      listing.title.length >= 3 &&
+      listing.title.length <= 80,
     ],
 
     [
       "description is string (10..1000)",
       typeof listing.description ===
-        "string" &&
-        listing.description.length >= 10 &&
-        listing.description.length <= 1000,
+      "string" &&
+      listing.description.length >= 10 &&
+      listing.description.length <= 1000,
     ],
 
     [
@@ -186,33 +187,33 @@ function auditListingCreateRules(
     [
       "ratePerDay is number > 0",
       typeof listing.ratePerDay ===
-        "number" &&
-        Number.isFinite(listing.ratePerDay) &&
-        listing.ratePerDay > 0,
+      "number" &&
+      Number.isFinite(listing.ratePerDay) &&
+      listing.ratePerDay > 0,
     ],
 
     [
       "deposit is null or number >= 0",
       listing.deposit === null ||
-        (
-          typeof listing.deposit ===
-            "number" &&
-          Number.isFinite(listing.deposit) &&
-          listing.deposit >= 0
-        ),
+      (
+        typeof listing.deposit ===
+        "number" &&
+        Number.isFinite(listing.deposit) &&
+        listing.deposit >= 0
+      ),
     ],
 
     [
       "lockerOnly is boolean",
       typeof listing.lockerOnly ===
-        "boolean",
+      "boolean",
     ],
 
     [
       "imageUrls is list (1..5)",
       Array.isArray(listing.imageUrls) &&
-        listing.imageUrls.length >= 1 &&
-        listing.imageUrls.length <= 5,
+      listing.imageUrls.length >= 1 &&
+      listing.imageUrls.length <= 5,
     ],
 
     [
@@ -262,13 +263,13 @@ function auditListingCreateRules(
     [
       "ownerUsername is string",
       typeof listing.ownerUsername ===
-        "string",
+      "string",
     ],
 
     [
       "ownerDisplayName is string",
       typeof listing.ownerDisplayName ===
-        "string",
+      "string",
     ],
 
     [
@@ -316,8 +317,8 @@ function auditListingCreateRules(
       Array.isArray(
         listing.unavailableDateRanges,
       ) &&
-        listing.unavailableDateRanges
-          .length === 0,
+      listing.unavailableDateRanges
+        .length === 0,
     ],
 
     [
@@ -528,10 +529,10 @@ function timestampMillis(
     } | null
   )?.toMillis === "function"
     ? (
-        value as {
-          toMillis: () => number;
-        }
-      ).toMillis()
+      value as {
+        toMillis: () => number;
+      }
+    ).toMillis()
     : null;
 }
 
@@ -590,7 +591,7 @@ export async function createListing(
 
   if (
     typeof authoritativeProfile.username !==
-      "string" ||
+    "string" ||
     !authoritativeProfile.username
   ) {
     throw new Error(
@@ -600,7 +601,7 @@ export async function createListing(
 
   if (
     typeof authoritativeProfile.displayName !==
-      "string" ||
+    "string" ||
     !authoritativeProfile.displayName
   ) {
     throw new Error(
@@ -761,6 +762,8 @@ export async function createListing(
     const listingDocument = {
       listingId:
         listingRef.id,
+
+      ...(values.location ? { location: values.location } : {}),
 
       ownerUid:
         user.uid,
@@ -936,10 +939,10 @@ export function subscribeToListing(
       onData(
         snapshot.exists()
           ? ({
-              listingId:
-                snapshot.id,
-              ...snapshot.data(),
-            } as Listing)
+            listingId:
+              snapshot.id,
+            ...snapshot.data(),
+          } as Listing)
           : null,
       );
     },
@@ -963,9 +966,9 @@ export async function getListing(
 
   return snapshot.exists()
     ? ({
-        listingId:
-          snapshot.id,
-        ...snapshot.data(),
-      } as Listing)
+      listingId:
+        snapshot.id,
+      ...snapshot.data(),
+    } as Listing)
     : null;
 }

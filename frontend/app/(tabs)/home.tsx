@@ -1,7 +1,12 @@
+import CustomButton from "@/components/CustomButton";
 import ListingCard from "@/components/listings/ListingCard";
 import { COLORS } from "@/constants/colors";
 import { LISTING_CATEGORIES, listingCategoryLabel } from "@/constants/listings";
 import { useListings } from "@/hooks/useListings";
+import {
+  getCurrentCoordinates,
+  type Coordinates,
+} from "@/services/location-service";
 import { subscribeToNotifications } from "@/services/notifications-service";
 import type { AppNotification } from "@/types/notifications";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -28,6 +33,26 @@ export default function HomeScreen() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [userLocation, setUserLocation] = useState<Coordinates | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+
+  async function handleUseLocation() {
+    setLocating(true);
+    setLocationError(null);
+
+    try {
+      setUserLocation(await getCurrentCoordinates());
+    } catch (error) {
+      setLocationError(
+        error instanceof Error
+          ? error.message
+          : "Could not get your location. Please try again.",
+      );
+    } finally {
+      setLocating(false);
+    }
+  }
 
   const unreadCount = notifications.filter(
     (notification) => !notification.read,
@@ -107,6 +132,20 @@ export default function HomeScreen() {
               Find useful things shared by your community.
             </Text>
 
+            <CustomButton
+              title={userLocation ? "Update my location" : "Use my location"}
+              onPress={() => void handleUseLocation()}
+              loading={locating}
+            />
+
+            {userLocation && (
+              <Text style={styles.subtitle}>Your location is ready.</Text>
+            )}
+
+            {locationError && (
+              <Text style={styles.error}>{locationError}</Text>
+            )}
+
             <View style={styles.search}>
               <Ionicons name="search" size={20} color={COLORS.subtitle} />
 
@@ -137,7 +176,7 @@ export default function HomeScreen() {
                     style={[
                       styles.chipText,
                       selectedCategory === category.value &&
-                        styles.selectedChipText,
+                      styles.selectedChipText,
                     ]}
                   >
                     {category.label}
