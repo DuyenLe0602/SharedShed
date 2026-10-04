@@ -21,6 +21,9 @@ import {
   View,
 } from "react-native";
 
+import { useConditionLog } from "@/hooks/useConditionLogs";
+import { router } from "expo-router";
+
 type IncomingReservationCardProps = {
   reservation: Reservation;
 };
@@ -28,30 +31,30 @@ type IncomingReservationCardProps = {
 export default function IncomingReservationCard({
   reservation,
 }: IncomingReservationCardProps) {
-  const { listing, loading, error } = useListing(
-    reservation.listingId,
-  );
+  const { listing, loading, error } = useListing(reservation.listingId);
 
-  const [processing, setProcessing] = useState<
-    "approved" | "declined" | null
-  >(null);
+  const [processing, setProcessing] = useState<"approved" | "declined" | null>(
+    null,
+  );
 
   const [lendingOut, setLendingOut] = useState(false);
 
-  const [confirmingDropoff, setConfirmingDropoff] =
-    useState(false);
+  const [confirmingDropoff, setConfirmingDropoff] = useState(false);
 
-  const [confirmingRetrieval, setConfirmingRetrieval] =
-    useState(false);
+  const [confirmingRetrieval, setConfirmingRetrieval] = useState(false);
 
-  const [lenderPasscode, setLenderPasscode] =
-    useState<Passcode | null>(null);
+  const [lenderPasscode, setLenderPasscode] = useState<Passcode | null>(null);
 
-  const [passcodeLoading, setPasscodeLoading] =
-    useState(false);
+  const [passcodeLoading, setPasscodeLoading] = useState(false);
 
-  const [passcodeError, setPasscodeError] =
-    useState<string | null>(null);
+  const [passcodeError, setPasscodeError] = useState<string | null>(null);
+
+  const beforeHandoffLog = useConditionLog(
+    reservation.reservationId,
+    "before_handoff",
+  );
+
+  const hasBeforeHandoffLog = beforeHandoffLog.conditionLog !== null;
 
   /*
    * Load the lender's passcode for the
@@ -75,10 +78,7 @@ export default function IncomingReservationCard({
         reservation.pickupMethod === "smart_locker" &&
         reservation.status === "ready_for_retrieval";
 
-      if (
-        (!needsDropoffCode && !needsRetrievalCode) ||
-        !reservation.lockerId
-      ) {
+      if ((!needsDropoffCode && !needsRetrievalCode) || !reservation.lockerId) {
         if (active) {
           setLenderPasscode(null);
           setPasscodeError(null);
@@ -97,20 +97,16 @@ export default function IncomingReservationCard({
             ? "lender_dropoff"
             : "lender_retrieval";
 
-        const passcode =
-          await getActivePasscodeForPurpose(
-            reservation.reservationId,
-            purpose,
-          );
+        const passcode = await getActivePasscodeForPurpose(
+          reservation.reservationId,
+          purpose,
+        );
 
         if (active) {
           setLenderPasscode(passcode);
         }
       } catch (cause) {
-        console.error(
-          "Could not load lender passcode:",
-          cause,
-        );
+        console.error("Could not load lender passcode:", cause);
 
         if (active) {
           setLenderPasscode(null);
@@ -140,25 +136,16 @@ export default function IncomingReservationCard({
     reservation.lockerId,
   ]);
 
-  const handleResponse = async (
-    decision: "approved" | "declined",
-  ) => {
-    const actionText =
-      decision === "approved" ? "approve" : "decline";
+  const handleResponse = async (decision: "approved" | "declined") => {
+    const actionText = decision === "approved" ? "approve" : "decline";
 
     if (Platform.OS === "web") {
       setProcessing(decision);
 
       try {
-        await respondToReservation(
-          reservation.reservationId,
-          decision,
-        );
+        await respondToReservation(reservation.reservationId, decision);
       } catch (cause) {
-        console.error(
-          "Could not update request:",
-          cause,
-        );
+        console.error("Could not update request:", cause);
       } finally {
         setProcessing(null);
       }
@@ -167,9 +154,7 @@ export default function IncomingReservationCard({
     }
 
     Alert.alert(
-      `${
-        decision === "approved" ? "Approve" : "Decline"
-      } request`,
+      `${decision === "approved" ? "Approve" : "Decline"} request`,
       `Are you sure you want to ${actionText} this reservation request?`,
       [
         {
@@ -177,22 +162,13 @@ export default function IncomingReservationCard({
           style: "cancel",
         },
         {
-          text:
-            decision === "approved"
-              ? "Approve"
-              : "Decline",
-          style:
-            decision === "declined"
-              ? "destructive"
-              : "default",
+          text: decision === "approved" ? "Approve" : "Decline",
+          style: decision === "declined" ? "destructive" : "default",
           onPress: async () => {
             setProcessing(decision);
 
             try {
-              await respondToReservation(
-                reservation.reservationId,
-                decision,
-              );
+              await respondToReservation(reservation.reservationId, decision);
 
               Alert.alert(
                 decision === "approved"
@@ -205,9 +181,7 @@ export default function IncomingReservationCard({
             } catch (cause) {
               Alert.alert(
                 "Could not update request",
-                cause instanceof Error
-                  ? cause.message
-                  : "Please try again.",
+                cause instanceof Error ? cause.message : "Please try again.",
               );
             } finally {
               setProcessing(null);
@@ -231,9 +205,7 @@ export default function IncomingReservationCard({
     setConfirmingDropoff(true);
 
     try {
-      await confirmLenderDropoff(
-        reservation.reservationId,
-      );
+      await confirmLenderDropoff(reservation.reservationId);
 
       setLenderPasscode(null);
 
@@ -245,20 +217,12 @@ export default function IncomingReservationCard({
       }
     } catch (cause) {
       const message =
-        cause instanceof Error
-          ? cause.message
-          : "Please try again.";
+        cause instanceof Error ? cause.message : "Please try again.";
 
-      console.error(
-        "Could not confirm drop-off:",
-        cause,
-      );
+      console.error("Could not confirm drop-off:", cause);
 
       if (Platform.OS !== "web") {
-        Alert.alert(
-          "Could not confirm drop-off",
-          message,
-        );
+        Alert.alert("Could not confirm drop-off", message);
       }
     } finally {
       setConfirmingDropoff(false);
@@ -272,26 +236,15 @@ export default function IncomingReservationCard({
     setLendingOut(true);
 
     try {
-      await updateReservationStatus(
-        reservation.reservationId,
-        "checked_out",
-      );
+      await updateReservationStatus(reservation.reservationId, "checked_out");
     } catch (cause) {
       const message =
-        cause instanceof Error
-          ? cause.message
-          : "Please try again.";
+        cause instanceof Error ? cause.message : "Please try again.";
 
-      console.error(
-        "Could not lend out item:",
-        cause,
-      );
+      console.error("Could not lend out item:", cause);
 
       if (Platform.OS !== "web") {
-        Alert.alert(
-          "Could not lend out item",
-          message,
-        );
+        Alert.alert("Could not lend out item", message);
       }
     } finally {
       setLendingOut(false);
@@ -311,34 +264,21 @@ export default function IncomingReservationCard({
     setConfirmingRetrieval(true);
 
     try {
-      await confirmLenderRetrieval(
-        reservation.reservationId,
-      );
+      await confirmLenderRetrieval(reservation.reservationId);
 
       setLenderPasscode(null);
 
       if (Platform.OS !== "web") {
-        Alert.alert(
-          "Item retrieved",
-          "The reservation is now complete.",
-        );
+        Alert.alert("Item retrieved", "The reservation is now complete.");
       }
     } catch (cause) {
       const message =
-        cause instanceof Error
-          ? cause.message
-          : "Please try again.";
+        cause instanceof Error ? cause.message : "Please try again.";
 
-      console.error(
-        "Could not confirm retrieval:",
-        cause,
-      );
+      console.error("Could not confirm retrieval:", cause);
 
       if (Platform.OS !== "web") {
-        Alert.alert(
-          "Could not confirm retrieval",
-          message,
-        );
+        Alert.alert("Could not confirm retrieval", message);
       }
     } finally {
       setConfirmingRetrieval(false);
@@ -348,10 +288,7 @@ export default function IncomingReservationCard({
   if (loading) {
     return (
       <View style={styles.card}>
-        <ActivityIndicator
-          color={COLORS.sharedBlue}
-          size="small"
-        />
+        <ActivityIndicator color={COLORS.sharedBlue} size="small" />
       </View>
     );
   }
@@ -360,8 +297,7 @@ export default function IncomingReservationCard({
     return (
       <View style={styles.card}>
         <Text style={styles.error}>
-          {error ||
-            "This listing could not be loaded."}
+          {error || "This listing could not be loaded."}
         </Text>
 
         <Text style={styles.fallbackId}>
@@ -373,7 +309,8 @@ export default function IncomingReservationCard({
 
   const showInitialDropoff =
     reservation.pickupMethod === "smart_locker" &&
-    reservation.status === "approved";
+    reservation.status === "approved" &&
+    hasBeforeHandoffLog;
 
   const showFinalRetrieval =
     reservation.pickupMethod === "smart_locker" &&
@@ -391,83 +328,79 @@ export default function IncomingReservationCard({
         />
 
         <View style={styles.mainInfo}>
-          <Text style={styles.title}>
-            {listing.title}
-          </Text>
+          <Text style={styles.title}>{listing.title}</Text>
 
-          <Text style={styles.ownerLabel}>
-            Incoming request
-          </Text>
+          <Text style={styles.ownerLabel}>Incoming request</Text>
 
-          <Text style={styles.status}>
-            {formatStatus(reservation.status)}
-          </Text>
+          <Text style={styles.status}>{formatStatus(reservation.status)}</Text>
         </View>
       </View>
 
       <View style={styles.divider} />
 
-      <Text style={styles.label}>
-        Requested dates
-      </Text>
+      <Text style={styles.label}>Requested dates</Text>
 
       <Text style={styles.value}>
-        {reservation.startDate} –{" "}
-        {reservation.endDate}
+        {reservation.startDate} – {reservation.endDate}
       </Text>
 
       <View style={styles.priceRow}>
         <View>
-          <Text style={styles.label}>
-            Daily rate
-          </Text>
+          <Text style={styles.label}>Daily rate</Text>
 
           <Text style={styles.value}>
-            $
-            {reservation.ratePerDaySnapshot.toFixed(
-              2,
-            )}
+            ${reservation.ratePerDaySnapshot.toFixed(2)}
           </Text>
         </View>
 
         <View>
-          <Text style={styles.label}>
-            Deposit
-          </Text>
+          <Text style={styles.label}>Deposit</Text>
 
           <Text style={styles.value}>
             {reservation.depositSnapshot === null
               ? "No deposit"
-              : `$${reservation.depositSnapshot.toFixed(
-                  2,
-                )}`}
+              : `$${reservation.depositSnapshot.toFixed(2)}`}
           </Text>
         </View>
       </View>
+
+      {reservation.status === "approved" &&
+        !beforeHandoffLog.loading &&
+        !hasBeforeHandoffLog && (
+          <Pressable
+            style={styles.conditionLogButton}
+            onPress={() => {
+              router.push({
+                pathname: "/condition-logs",
+                params: {
+                  reservationId: reservation.reservationId,
+                  listingId: reservation.listingId,
+                  stage: "before_handoff",
+                },
+              });
+            }}
+          >
+            <Text style={styles.conditionLogButtonText}>
+              Complete Condition Log
+            </Text>
+          </Pressable>
+        )}
 
       {/* Initial lender Smart Locker drop-off */}
       {showInitialDropoff && (
         <>
           <View style={styles.lockerSection}>
-            <Text style={styles.lockerSectionTitle}>
-              Smart Locker Drop-Off
-            </Text>
+            <Text style={styles.lockerSectionTitle}>Smart Locker Drop-Off</Text>
 
-            <Text style={styles.label}>
-              Assigned locker
-            </Text>
+            <Text style={styles.label}>Assigned locker</Text>
 
             <Text style={styles.lockerValue}>
-              {formatLockerId(
-                reservation.lockerId,
-              )}
+              {formatLockerId(reservation.lockerId)}
             </Text>
 
             <View style={styles.passcodeDivider} />
 
-            <Text style={styles.label}>
-              Lender drop-off code
-            </Text>
+            <Text style={styles.label}>Lender drop-off code</Text>
 
             <PasscodeDisplay
               passcode={lenderPasscode}
@@ -479,27 +412,15 @@ export default function IncomingReservationCard({
           <Pressable
             style={[
               styles.confirmButton,
-              (confirmingDropoff ||
-                !lenderPasscode) &&
-                styles.disabledButton,
+              (confirmingDropoff || !lenderPasscode) && styles.disabledButton,
             ]}
-            disabled={
-              confirmingDropoff ||
-              !lenderPasscode
-            }
-            onPress={() =>
-              void handleConfirmDropoff()
-            }
+            disabled={confirmingDropoff || !lenderPasscode}
+            onPress={() => void handleConfirmDropoff()}
           >
             {confirmingDropoff ? (
-              <ActivityIndicator
-                color={COLORS.buttonText}
-                size="small"
-              />
+              <ActivityIndicator color={COLORS.buttonText} size="small" />
             ) : (
-              <Text style={styles.confirmButtonText}>
-                Confirm Drop-Off
-              </Text>
+              <Text style={styles.confirmButtonText}>Confirm Drop-Off</Text>
             )}
           </Pressable>
         </>
@@ -509,8 +430,8 @@ export default function IncomingReservationCard({
       {reservation.pickupMethod === "smart_locker" &&
         reservation.status === "ready_for_pickup" && (
           <Text style={styles.statusMessage}>
-            The item is in the Smart Locker. Waiting
-            for the borrower to pick it up.
+            The item is in the Smart Locker. Waiting for the borrower to pick it
+            up.
           </Text>
         )}
 
@@ -526,8 +447,7 @@ export default function IncomingReservationCard({
       {reservation.pickupMethod === "smart_locker" &&
         reservation.status === "ready_to_return" && (
           <Text style={styles.statusMessage}>
-            The borrower is returning the item to a
-            Smart Locker.
+            The borrower is returning the item to a Smart Locker.
           </Text>
         )}
 
@@ -540,25 +460,19 @@ export default function IncomingReservationCard({
             </Text>
 
             <Text style={styles.statusMessageInside}>
-              The borrower returned your item. Use
-              the code below to retrieve it.
+              The borrower returned your item. Use the code below to retrieve
+              it.
             </Text>
 
-            <Text style={styles.label}>
-              Assigned locker
-            </Text>
+            <Text style={styles.label}>Assigned locker</Text>
 
             <Text style={styles.lockerValue}>
-              {formatLockerId(
-                reservation.lockerId,
-              )}
+              {formatLockerId(reservation.lockerId)}
             </Text>
 
             <View style={styles.passcodeDivider} />
 
-            <Text style={styles.label}>
-              Lender retrieval code
-            </Text>
+            <Text style={styles.label}>Lender retrieval code</Text>
 
             <PasscodeDisplay
               passcode={lenderPasscode}
@@ -570,27 +484,15 @@ export default function IncomingReservationCard({
           <Pressable
             style={[
               styles.confirmButton,
-              (confirmingRetrieval ||
-                !lenderPasscode) &&
-                styles.disabledButton,
+              (confirmingRetrieval || !lenderPasscode) && styles.disabledButton,
             ]}
-            disabled={
-              confirmingRetrieval ||
-              !lenderPasscode
-            }
-            onPress={() =>
-              void handleConfirmRetrieval()
-            }
+            disabled={confirmingRetrieval || !lenderPasscode}
+            onPress={() => void handleConfirmRetrieval()}
           >
             {confirmingRetrieval ? (
-              <ActivityIndicator
-                color={COLORS.buttonText}
-                size="small"
-              />
+              <ActivityIndicator color={COLORS.buttonText} size="small" />
             ) : (
-              <Text style={styles.confirmButtonText}>
-                Confirm Picked Up
-              </Text>
+              <Text style={styles.confirmButtonText}>Confirm Picked Up</Text>
             )}
           </Pressable>
         </>
@@ -602,23 +504,15 @@ export default function IncomingReservationCard({
             style={[
               styles.actionButton,
               styles.declineButton,
-              processing !== null &&
-                styles.disabledButton,
+              processing !== null && styles.disabledButton,
             ]}
             disabled={processing !== null}
-            onPress={() =>
-              void handleResponse("declined")
-            }
+            onPress={() => void handleResponse("declined")}
           >
             {processing === "declined" ? (
-              <ActivityIndicator
-                size="small"
-                color={COLORS.white}
-              />
+              <ActivityIndicator size="small" color={COLORS.white} />
             ) : (
-              <Text style={styles.declineText}>
-                Decline
-              </Text>
+              <Text style={styles.declineText}>Decline</Text>
             )}
           </Pressable>
 
@@ -626,23 +520,15 @@ export default function IncomingReservationCard({
             style={[
               styles.actionButton,
               styles.approveButton,
-              processing !== null &&
-                styles.disabledButton,
+              processing !== null && styles.disabledButton,
             ]}
             disabled={processing !== null}
-            onPress={() =>
-              void handleResponse("approved")
-            }
+            onPress={() => void handleResponse("approved")}
           >
             {processing === "approved" ? (
-              <ActivityIndicator
-                size="small"
-                color={COLORS.background}
-              />
+              <ActivityIndicator size="small" color={COLORS.background} />
             ) : (
-              <Text style={styles.approveText}>
-                Approve
-              </Text>
+              <Text style={styles.approveText}>Approve</Text>
             )}
           </Pressable>
         </View>
@@ -650,24 +536,17 @@ export default function IncomingReservationCard({
 
       {/* Normal in-person lending */}
       {reservation.status === "approved" &&
-        reservation.pickupMethod ===
-          "in_person" && (
+        reservation.pickupMethod === "in_person" &&
+        hasBeforeHandoffLog && (
           <Pressable
             style={styles.lendOutButton}
             disabled={lendingOut}
-            onPress={() =>
-              void handleLendOut()
-            }
+            onPress={() => void handleLendOut()}
           >
             {lendingOut ? (
-              <ActivityIndicator
-                color={COLORS.buttonText}
-                size="small"
-              />
+              <ActivityIndicator color={COLORS.buttonText} size="small" />
             ) : (
-              <Text style={styles.lendOutButtonText}>
-                Lend Out
-              </Text>
+              <Text style={styles.lendOutButtonText}>Lend Out</Text>
             )}
           </Pressable>
         )}
@@ -684,16 +563,12 @@ export default function IncomingReservationCard({
               )
             }
           >
-            <Text style={styles.confirmButtonText}>
-              Confirm Return
-            </Text>
+            <Text style={styles.confirmButtonText}>Confirm Return</Text>
           </Pressable>
         )}
 
       {reservation.status === "completed" && (
-        <Text style={styles.completedMessage}>
-          Reservation completed.
-        </Text>
+        <Text style={styles.completedMessage}>Reservation completed.</Text>
       )}
     </View>
   );
@@ -705,11 +580,7 @@ type PasscodeDisplayProps = {
   error: string | null;
 };
 
-function PasscodeDisplay({
-  passcode,
-  loading,
-  error,
-}: PasscodeDisplayProps) {
+function PasscodeDisplay({ passcode, loading, error }: PasscodeDisplayProps) {
   if (loading) {
     return (
       <ActivityIndicator
@@ -721,40 +592,27 @@ function PasscodeDisplay({
   }
 
   if (error) {
-    return (
-      <Text style={styles.passcodeError}>
-        {error}
-      </Text>
-    );
+    return <Text style={styles.passcodeError}>{error}</Text>;
   }
 
   if (!passcode) {
     return (
-      <Text style={styles.passcodeError}>
-        Passcode is being prepared.
-      </Text>
+      <Text style={styles.passcodeError}>Passcode is being prepared.</Text>
     );
   }
 
   return (
     <>
-      <Text style={styles.passcode}>
-        {passcode.code}
-      </Text>
+      <Text style={styles.passcode}>{passcode.code}</Text>
 
       <Text style={styles.expiration}>
-        Expires{" "}
-        {formatExpiration(
-          passcode.expiresAt.toDate(),
-        )}
+        Expires {formatExpiration(passcode.expiresAt.toDate())}
       </Text>
     </>
   );
 }
 
-function formatStatus(
-  status: Reservation["status"],
-) {
+function formatStatus(status: Reservation["status"]) {
   switch (status) {
     case "pending":
       return "Pending";
@@ -788,16 +646,12 @@ function formatStatus(
   }
 }
 
-function formatLockerId(
-  lockerId: string | null,
-) {
+function formatLockerId(lockerId: string | null) {
   if (!lockerId) {
     return "Assigning locker...";
   }
 
-  const match = lockerId.match(
-    /^locker_(\d+)$/,
-  );
+  const match = lockerId.match(/^locker_(\d+)$/);
 
   if (match) {
     return `Locker ${match[1]}`;
@@ -1041,6 +895,21 @@ const styles = StyleSheet.create({
 
   lendOutButtonText: {
     color: COLORS.buttonText,
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  conditionLogButton: {
+    backgroundColor: COLORS.shedYellow,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+    marginTop: 14,
+  },
+
+  conditionLogButtonText: {
+    color: COLORS.background,
     fontSize: 14,
     fontWeight: "800",
   },
