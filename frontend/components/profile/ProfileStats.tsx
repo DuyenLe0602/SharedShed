@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { COLORS } from "@/constants/colors";
 
 export default function ProfileStats({ rating, reviewCount, reviewsLoading, reviewsError, activeListings }: {
-  rating: number | null; reviewCount: number; reviewsLoading: boolean; reviewsError: string | null; activeListings: number;
+  rating: number | null; reviewCount: number; reviewsLoading: boolean; reviewsError: string | null; activeListings: number | null;
 }) {
   return (
     <View style={styles.container}>
@@ -11,7 +11,7 @@ export default function ProfileStats({ rating, reviewCount, reviewsLoading, revi
         <Text style={styles.label}>{reviewsLoading ? "Loading reviews…" : reviewsError ? "Reviews unavailable" : `(${reviewCount} ${reviewCount === 1 ? "review" : "reviews"})`}</Text>
       </View>
       <View style={styles.divider} />
-      <View style={styles.stat}><Text style={styles.value}>{activeListings}</Text><Text style={styles.label}>Active listings</Text></View>
+      <View style={styles.stat}><Text style={styles.value}>{activeListings ?? "—"}</Text><Text style={styles.label}>Active listings</Text></View>
     </View>
   );
 }

@@ -7,10 +7,13 @@ import ProfileHeader from "@/components/profile/ProfileHeader";
 import ProfileStats from "@/components/profile/ProfileStats";
 import ProfileReviews from "@/components/reviews/ProfileReviews";
 import { useReviews } from "@/hooks/useReviews";
+import { useUserListings } from "@/hooks/useUserListings";
+import ListingCard from "@/components/listings/ListingCard";
 
 export default function UserProfileScreen({ uid, onLogout }: { uid?: string; onLogout?: () => void }) {
   const { profile, loading, error, refresh, isCurrentUser } = useUserProfile(uid);
   const reviews = useReviews(profile?.uid);
+  const activeListings = useUserListings(uid ?? profile?.uid);
   if (loading && !profile) return <View style={styles.center}><ActivityIndicator size="large" color={COLORS.sharedBlue} /><Text style={styles.loading}>Loading profile…</Text></View>;
   if (error && !profile) return <ErrorState message={error} onRetry={refresh} />;
   if (!profile) return <ErrorState message="This profile could not be found." onRetry={refresh} />;
@@ -26,9 +29,19 @@ export default function UserProfileScreen({ uid, onLogout }: { uid?: string; onL
       </View>
       <ProfileHeader profile={profile} />
       <ProfileStats rating={reviews.averageRating} reviewCount={reviews.reviewCount}
-        reviewsLoading={reviews.loading} reviewsError={reviews.error} activeListings={profile.activeListingCount ?? 0} />
+        reviewsLoading={reviews.loading} reviewsError={reviews.error}
+        activeListings={activeListings.loading || activeListings.error ? null : activeListings.listings.length} />
       <ProfileReviews reviews={reviews.reviews} loading={reviews.loading} error={reviews.error} />
-      <View style={styles.section}><Text style={styles.sectionTitle}>Listings</Text><View style={styles.empty}><Ionicons name="construct-outline" size={30} color={COLORS.subtitle} /><Text style={styles.emptyTitle}>No active listings</Text><Text style={styles.emptyText}>Shared tools will appear here.</Text></View></View>
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Listings</Text>
+        {activeListings.loading ? <ActivityIndicator color={COLORS.sharedBlue} accessibilityLabel="Loading listings" />
+          : activeListings.error ? <Text style={styles.error}>Could not load listings: {activeListings.error}</Text>
+          : activeListings.listings.length ? activeListings.listings.map(listing => (
+            <ListingCard key={listing.listingId} listing={listing}
+              onPress={() => router.push({ pathname: "/item/[id]", params: { id: listing.listingId } })} />
+          ))
+          : <View style={styles.empty}><Ionicons name="construct-outline" size={30} color={COLORS.subtitle} /><Text style={styles.emptyTitle}>No active listings</Text><Text style={styles.emptyText}>Shared tools will appear here.</Text></View>}
+      </View>
       {isCurrentUser && onLogout && <Pressable onPress={onLogout} style={styles.logout}><Ionicons name="log-out-outline" size={20} color={COLORS.danger} /><Text style={styles.logoutText}>Log out</Text></Pressable>}
     </ScrollView>
   );
