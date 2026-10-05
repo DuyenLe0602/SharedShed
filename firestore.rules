@@ -262,6 +262,15 @@ service cloud.firestore {
 
         && uid != request.auth.uid
       )
+
+      ||
+
+      // CASE 5: A saved review notifies its recipient once.
+      (
+        request.resource.data.type == 'review_received'
+        && request.resource.data.reservationId is string
+        && validReviewNotification(request.resource.data, uid, notificationId)
+      )
     );
 
   allow update: if signedInAs(uid)
@@ -1064,11 +1073,65 @@ service cloud.firestore {
     // REVIEWS
     // =========================================================
 
+    function validReviewParticipants(data) {
+      let reservation = get(
+        /databases/$(database)/documents/reservations/$(data.reservationId)
+      ).data;
+      return reservation.status == 'completed'
+        && data.reviewerUid != data.revieweeUid
+        && (
+          (data.reviewerRole == 'borrower'
+            && data.reviewerUid == reservation.borrowerUid
+            && data.revieweeUid == reservation.ownerUid)
+          ||
+          (data.reviewerRole == 'lender'
+            && data.reviewerUid == reservation.ownerUid
+            && data.revieweeUid == reservation.borrowerUid)
+        );
+    }
+
+    function validReviewNotification(data, uid, notificationId) {
+      let reviewId = data.reservationId + '_' + request.auth.uid;
+      let review = get(
+        /databases/$(database)/documents/reviews/$(reviewId)
+      ).data;
+      return notificationId == 'review_' + reviewId
+        && review.reviewerUid == request.auth.uid
+        && review.revieweeUid == uid
+        && data.listingId == get(
+          /databases/$(database)/documents/reservations/$(data.reservationId)
+        ).data.listingId
+        && data.title == 'New review received'
+        && data.body == 'You received a new ' + string(review.rating) + '-star review.'
+        && data.createdAt == request.time;
+    }
+
     match /reviews/{reviewId} {
 
       allow read: if request.auth != null;
 
-      allow write: if false;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasAll([
+          'reservationId', 'reviewerUid', 'revieweeUid',
+          'reviewerRole', 'rating', 'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'reservationId', 'reviewerUid', 'revieweeUid',
+          'reviewerRole', 'rating', 'comment', 'createdAt'
+        ])
+        && request.resource.data.reservationId is string
+        && request.resource.data.reviewerUid == request.auth.uid
+        && request.resource.data.revieweeUid is string
+        && reviewId == request.resource.data.reservationId + '_' + request.auth.uid
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && request.resource.data.get('comment', '') is string
+        && request.resource.data.get('comment', '').size() <= 1000
+        && request.resource.data.createdAt == request.time
+        && validReviewParticipants(request.resource.data);
+
+      allow update, delete: if false;
     }
   }
 }

@@ -1,6 +1,7 @@
 import { COLORS } from "@/constants/colors";
 import { useListing } from "@/hooks/useListing";
 import { getActivePasscodeForPurpose } from "@/services/passcode-service";
+import ReservationReview from "@/components/reviews/ReservationReview";
 import {
     confirmBorrowerPickup,
     confirmBorrowerReturn,
@@ -480,6 +481,7 @@ export default function BorrowingReservationCard({
                     </Pressable>
                 </View>
             )}
+            <ReservationReview reservation={reservation} role="borrower" />
         </View>
     );
 }

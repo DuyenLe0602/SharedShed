@@ -1,6 +1,8 @@
 import { COLORS } from "@/constants/colors";
 import { useListing } from "@/hooks/useListing";
 import { getActivePasscodeForPurpose } from "@/services/passcode-service";
+import ReservationReview from "@/components/reviews/ReservationReview";
+import ReviewSummary from "@/components/reviews/ReviewSummary";
 import {
   confirmLenderDropoff,
   confirmLenderRetrieval,
@@ -413,6 +415,8 @@ export default function IncomingReservationCard({
 
       <View style={styles.divider} />
 
+      <ReviewSummary uid={reservation.borrowerUid} label="Borrower" />
+
       <Text style={styles.label}>
         Requested dates
       </Text>
@@ -708,6 +712,7 @@ export default function IncomingReservationCard({
           Reservation completed.
         </Text>
       )}
+      <ReservationReview reservation={reservation} role="lender" />
     </View>
   );
 }

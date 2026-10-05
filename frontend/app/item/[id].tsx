@@ -1,6 +1,7 @@
 import CustomButton from "@/components/CustomButton";
 import AvailabilityCalendar from "@/components/listings/AvailabilityCalendar";
 import ProfileAvatar from "@/components/profile/ProfileAvatar";
+import ReviewSummary from "@/components/reviews/ReviewSummary";
 import { COLORS } from "@/constants/colors";
 import { listingCategoryLabel } from "@/constants/listings";
 import { useProfileContext } from "@/context/ProfileContext";
@@ -360,23 +361,7 @@ export default function ItemDetailsScreen() {
                 {memberSince}
               </Text>
 
-              <Text
-                style={
-                  styles.ownerMeta
-                }
-              >
-                {listing.ownerRating ===
-                null
-                  ? "No ratings yet"
-                  : `★ ${listing.ownerRating.toFixed(
-                      1,
-                    )}`}{" "}
-                ·{" "}
-                {
-                  listing.ownerReviewCount
-                }{" "}
-                reviews
-              </Text>
+              <ReviewSummary uid={listing.ownerUid} />
             </View>
           </View>
         </Section>

@@ -49,6 +49,8 @@ export default function NotificationsScreen() {
                   router.push("/request");
                 } else if (item.type === "new_message") {
                   router.push("/messages");
+                } else if (item.type === "review_received") {
+                  router.push({ pathname: "/profile/[uid]", params: { uid: item.userId } });
                 }
               }}
             >
@@ -58,7 +60,7 @@ export default function NotificationsScreen() {
           )}
           ListEmptyComponent={
             <Text style={styles.empty}>
-              You don't have any notifications yet.
+              {"You don't have any notifications yet."}
             </Text>
           }
         />

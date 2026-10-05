@@ -1,4 +1,5 @@
 import ProfileAvatar from "@/components/profile/ProfileAvatar";
+import ReviewSummary from "@/components/reviews/ReviewSummary";
 import { COLORS } from "@/constants/colors";
 import { listingCategoryLabel } from "@/constants/listings";
 import type { Listing } from "@/types/listing";
@@ -82,13 +83,7 @@ export default function ListingCard({
               @{listing.ownerUsername}
             </Text>
 
-            <Text style={styles.rating}>
-              {listing.ownerRating === null
-                ? "No ratings yet"
-                : `★ ${listing.ownerRating.toFixed(
-                    1,
-                  )}`}
-            </Text>
+            <ReviewSummary uid={listing.ownerUid} />
           </View>
         </View>
 
