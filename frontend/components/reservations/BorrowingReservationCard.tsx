@@ -46,6 +46,8 @@ export default function BorrowingReservationCard({
     const [confirmingReturn, setConfirmingReturn] =
         useState(false);
 
+    const reservationUpdatedAt = reservation.updatedAt?.toMillis();
+
     /*
      * Load the passcode needed for the
      * borrower's current Smart Locker stage.
@@ -59,13 +61,17 @@ export default function BorrowingReservationCard({
              * the lender has dropped off the item.
              */
             if (
-                reservation.status !== "ready_for_pickup" &&
-                reservation.status !== "ready_to_return"
+                reservation.pickupMethod !== "smart_locker" ||
+                !reservation.lockerId ||
+                (reservation.status !== "ready_for_pickup" &&
+                    reservation.status !== "ready_to_return")
             ) {
                 setActivePasscode(null);
+                setLoadingPasscode(false);
                 return;
             }
 
+            setActivePasscode(null);
             setLoadingPasscode(true);
 
             try {
@@ -107,6 +113,9 @@ export default function BorrowingReservationCard({
     }, [
         reservation.reservationId,
         reservation.status,
+        reservation.pickupMethod,
+        reservation.lockerId,
+        reservationUpdatedAt,
     ]);
 
     if (loading) {
@@ -222,7 +231,10 @@ export default function BorrowingReservationCard({
 
     const showPickupLocker =
         reservation.pickupMethod === "smart_locker" &&
-        reservation.status === "ready_for_pickup";
+        reservation.status === "ready_for_pickup" &&
+        Boolean(reservation.lockerId) &&
+        activePasscode?.purpose === "borrower_pickup" &&
+        activePasscode.lockerId === reservation.lockerId;
 
     const showReturnLocker =
         reservation.pickupMethod === "smart_locker" &&
@@ -279,6 +291,8 @@ export default function BorrowingReservationCard({
             <Text style={styles.statusMessage}>
                 {getStatusMessage(
                     reservation.status,
+                    reservation.pickupMethod,
+                    showPickupLocker,
                 )}
             </Text>
 
@@ -325,7 +339,7 @@ export default function BorrowingReservationCard({
                         </>
                     ) : (
                         <Text style={styles.passcodeUnavailable}>
-                            Pickup passcode is not available.
+                            Pickup passcode will be available 24 hours before your reservation, once the lender has dropped off the item.
                         </Text>
                     )}
 
@@ -536,16 +550,24 @@ function getStatusText(
 
 function getStatusMessage(
     status: Reservation["status"],
+    pickupMethod: Reservation["pickupMethod"],
+    hasPasscode: boolean,
 ) {
     switch (status) {
         case "pending":
             return "The lender has not responded yet.";
 
         case "approved":
-            return "The lender approved your request and is preparing the item.";
+            return pickupMethod === "smart_locker"
+                ? "Pickup passcode and Smart Locker assignment will be available 24 hours before your reservation."
+                : "The lender approved your request and is preparing the item.";
 
         case "ready_for_pickup":
-            return "The lender placed the item in the Smart Locker. Use your pickup passcode to collect it.";
+            return pickupMethod === "smart_locker"
+                ? hasPasscode
+                    ? "The lender placed the item in the Smart Locker. Use your pickup passcode to collect it."
+                    : "Pickup passcode and Smart Locker assignment will be available 24 hours before your reservation."
+                : "Please contact the lender through Messages to coordinate the item pickup.";
 
         case "declined":
             return "The lender declined your request.";
@@ -557,7 +579,9 @@ function getStatusMessage(
             return "You currently have this item.";
 
         case "ready_to_return":
-            return "Use your return passcode to place the item inside the assigned Smart Locker.";
+            return pickupMethod === "smart_locker"
+                ? "Use your return passcode to place the item inside the assigned Smart Locker."
+                : "Please contact the lender through Messages to coordinate the item return.";
 
         case "ready_for_retrieval":
             return "Your return is complete. The lender has been notified to retrieve the item.";

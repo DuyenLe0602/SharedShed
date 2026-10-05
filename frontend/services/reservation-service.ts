@@ -24,11 +24,6 @@ import {
 
 import { getFunctions, httpsCallable } from "firebase/functions";
 
-type LockerAssignmentResult = {
-  lockerId: string;
-  passcode: string;
-};
-
 function rangesOverlap(
   startA: string,
   endA: string,
@@ -225,19 +220,9 @@ export function subscribeToIncomingReservations(
 }
 
 /*
- * Approve or decline a reservation.
- *
- * If the reservation is approved and uses
- * Smart Locker pickup:
- *
- * 1. Reservation becomes approved.
- * 2. Cloud Function assigns an available locker.
- * 3. Cloud Function saves lockerId.
- * 4. Cloud Function generates the lender's
- *    first drop-off passcode.
- *
- * In-person reservations do not call the
- * locker Cloud Function.
+ * Approve or decline a reservation and notify the borrower.
+ * Smart Locker assignment and initial codes are handled by the scheduled
+ * backend job when the reservation pickup window opens.
  */
 export async function respondToReservation(
   reservationId: string,
@@ -254,14 +239,9 @@ export async function respondToReservation(
   let borrowerUid = "";
   let listingId = "";
 
-  /*
-   * Return the reservation's pickup method
-   * from the transaction so we know whether
-   * to start the Smart Locker workflow.
-   */
-  const pickupMethod = await runTransaction(
+  await runTransaction(
     db,
-    async (transaction): Promise<PickupMethod> => {
+    async (transaction): Promise<void> => {
       const reservationSnapshot = await transaction.get(reservationRef);
 
       if (!reservationSnapshot.exists()) {
@@ -341,8 +321,6 @@ export async function respondToReservation(
 
         updatedAt: serverTimestamp(),
       });
-
-      return reservation.pickupMethod;
     },
   );
 
@@ -360,52 +338,6 @@ export async function respondToReservation(
     listingId,
     relatedUserId: user.uid,
   });
-
-  /*
-   * Nothing else is required when:
-   *
-   * - the reservation was declined
-   * - the reservation uses in-person pickup
-   */
-  if (decision !== "approved" || pickupMethod !== "smart_locker") {
-    return;
-  }
-
-  /*
-   * Smart Locker reservation.
-   *
-   * The sensitive locker assignment and passcode
-   * generation happens in the trusted backend.
-   */
-  const functions = getFunctions();
-
-  const assignLocker = httpsCallable<
-    {
-      reservationId: string;
-    },
-    LockerAssignmentResult
-  >(functions, "assignLockerAndCreateDropoffPasscode");
-
-  try {
-    await assignLocker({
-      reservationId,
-    });
-  } catch (cause) {
-    /*
-     * The reservation has already been approved,
-     * but locker setup failed.
-     *
-     * We surface the failure instead of silently
-     * pretending the locker setup succeeded.
-     */
-    if (cause instanceof Error) {
-      throw new Error(
-        `Reservation approved, but Smart Locker setup failed: ${cause.message}`,
-      );
-    }
-
-    throw new Error("Reservation approved, but Smart Locker setup failed.");
-  }
 }
 
 /*
@@ -493,7 +425,7 @@ type CompleteLenderDropoffResult = {
  *
  * The trusted Cloud Function:
  * - marks the lender drop-off passcode as used
- * - generates the borrower's pickup passcode
+ * - generates the borrower's pickup passcode when its pickup window is open
  * - changes the reservation to ready_for_pickup
  * - marks the locker as occupied
  */

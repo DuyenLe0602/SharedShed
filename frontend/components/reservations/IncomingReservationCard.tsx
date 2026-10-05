@@ -53,6 +53,8 @@ export default function IncomingReservationCard({
   const [passcodeError, setPasscodeError] =
     useState<string | null>(null);
 
+  const reservationUpdatedAt = reservation.updatedAt?.toMillis();
+
   /*
    * Load the lender's passcode for the
    * current Smart Locker stage.
@@ -138,6 +140,7 @@ export default function IncomingReservationCard({
     reservation.pickupMethod,
     reservation.status,
     reservation.lockerId,
+    reservationUpdatedAt,
   ]);
 
   const handleResponse = async (
@@ -224,7 +227,7 @@ export default function IncomingReservationCard({
    *
    * Backend:
    * - marks lender_dropoff code used
-   * - creates borrower_pickup code
+   * - creates borrower_pickup code when its pickup window is open
    * - changes status to ready_for_pickup
    */
   const handleConfirmDropoff = async () => {
@@ -240,7 +243,7 @@ export default function IncomingReservationCard({
       if (Platform.OS !== "web") {
         Alert.alert(
           "Drop-off confirmed",
-          "The item is ready for pickup. The borrower now has a pickup passcode.",
+          "The item is in the Smart Locker. The borrower can view pickup instructions in their reservation.",
         );
       }
     } catch (cause) {
@@ -373,7 +376,10 @@ export default function IncomingReservationCard({
 
   const showInitialDropoff =
     reservation.pickupMethod === "smart_locker" &&
-    reservation.status === "approved";
+    reservation.status === "approved" &&
+    Boolean(reservation.lockerId) &&
+    lenderPasscode?.purpose === "lender_dropoff" &&
+    lenderPasscode.lockerId === reservation.lockerId;
 
   const showFinalRetrieval =
     reservation.pickupMethod === "smart_locker" &&
@@ -446,6 +452,12 @@ export default function IncomingReservationCard({
       </View>
 
       {/* Initial lender Smart Locker drop-off */}
+      {reservation.pickupMethod === "smart_locker" &&
+        reservation.status === "approved" && !showInitialDropoff && (
+          <Text style={styles.statusMessage}>
+            {passcodeError ?? "Smart Locker assignment and drop-off passcode will be available 24 hours before the reservation."}
+          </Text>
+        )}
       {showInitialDropoff && (
         <>
           <View style={styles.lockerSection}>
@@ -473,6 +485,7 @@ export default function IncomingReservationCard({
               passcode={lenderPasscode}
               loading={passcodeLoading}
               error={passcodeError}
+              unavailableMessage="Drop-off passcode will be available 24 hours before the reservation."
             />
           </View>
 
@@ -703,12 +716,14 @@ type PasscodeDisplayProps = {
   passcode: Passcode | null;
   loading: boolean;
   error: string | null;
+  unavailableMessage?: string;
 };
 
 function PasscodeDisplay({
   passcode,
   loading,
   error,
+  unavailableMessage = "Passcode is being prepared.",
 }: PasscodeDisplayProps) {
   if (loading) {
     return (
@@ -731,7 +746,7 @@ function PasscodeDisplay({
   if (!passcode) {
     return (
       <Text style={styles.passcodeError}>
-        Passcode is being prepared.
+        {unavailableMessage}
       </Text>
     );
   }
