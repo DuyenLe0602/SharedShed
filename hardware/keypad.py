@@ -33,7 +33,7 @@ def initializeKeypad():
     try:
         keypadRows = [OutputDevice(pin, active_high=False, initial_value=False)
                       for pin in KEYPAD_ROW_PINS]
-        keypadColumns = [DigitalInputDevice(pin, pull_up=True, active_state=False)
+        keypadColumns = [DigitalInputDevice(pin, pull_up=True)
                          for pin in KEYPAD_COLUMN_PINS]
     except Exception:
         cleanupKeypad()
