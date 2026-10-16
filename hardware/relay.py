@@ -39,7 +39,7 @@ def initializeRelays():
     try:
         for locker_number, pin in RELAY_PINS.items():
             lockerRelays[locker_number] = OutputDevice(
-                pin=pin, active_high=False, initial_value=False
+                pin=pin, active_high=True, initial_value=False
             )
     except Exception:
         cleanupRelays()
