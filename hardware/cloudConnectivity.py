@@ -1,13 +1,15 @@
-"""SharedShed cloud connectivity: upload queued locker evidence to Firebase.
+"""SharedShed Firebase evidence synchronization and lender drop-off authorization.
 
-Requires firebase-admin and a restricted Firebase service account on the Pi.
-This module does NOT verify passcodes, authorize unlocks, or control GPIO.
-Do not commit credentials to Git. Only deploy on a trusted Pi.
+Requires firebase-admin and service-account credentials stored only on the Pi.
+A verified lender code remains active until the lender confirms drop-off in-app.
+The method authorizes access; it does NOT control GPIO or prove physical opening.
 """
 
 from __future__ import annotations
 
 import os
+import threading
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -15,52 +17,57 @@ from evidenceHandler import EvidenceHandler
 
 
 class CloudConnectivity:
-    """Synchronize local evidence to Firebase Storage and Firestore."""
+    """Upload evidence, and authorize lender drop-off against Firestore."""
 
     def __init__(self, evidence_handler: EvidenceHandler | None = None) -> None:
         self.evidence_handler = evidence_handler or EvidenceHandler()
         self._app = None
         self._db = None
         self._bucket = None
+        self._connection_lock = threading.RLock()
 
     def connect(self) -> None:
-        """Initialize Firebase; credentials are loaded from environment variables."""
-        try:
-            import firebase_admin
-            from firebase_admin import credentials, firestore, storage
-        except ImportError as exc:
-            raise RuntimeError("Install firebase-admin in your Raspberry Pi Python environment") from exc
+        """Initialize Firebase from Pi-only environment variables, once."""
+        with self._connection_lock:
+            if self._db is not None and self._bucket is not None:
+                return
 
-        credential_path = os.environ.get("SHAREDSHED_FIREBASE_CREDENTIALS")
-        bucket_name = os.environ.get("SHAREDSHED_FIREBASE_STORAGE_BUCKET")
-        if not credential_path or not bucket_name:
-            raise RuntimeError(
-                "Set SHAREDSHED_FIREBASE_CREDENTIALS and "
-                "SHAREDSHED_FIREBASE_STORAGE_BUCKET before connecting"
-            )
-        path = Path(credential_path).expanduser().resolve()
-        if not path.is_file():
-            raise FileNotFoundError(f"Firebase credential file not found: {path}")
-        # Named app avoids interfering with other Firebase components in the process.
-        try:
-            self._app = firebase_admin.get_app("sharedshed-locker")
-        except ValueError:
-            self._app = firebase_admin.initialize_app(
-                credentials.Certificate(str(path)),
-                {"storageBucket": bucket_name},
-                name="sharedshed-locker",
-            )
-        self._db = firestore.client(app=self._app)
-        self._bucket = storage.bucket(app=self._app)
+            try:
+                import firebase_admin
+                from firebase_admin import credentials, firestore, storage
+            except ImportError as exc:
+                raise RuntimeError("Install firebase-admin on the Raspberry Pi") from exc
+
+            credential_path = os.environ.get("SHAREDSHED_FIREBASE_CREDENTIALS")
+            bucket_name = os.environ.get("SHAREDSHED_FIREBASE_STORAGE_BUCKET")
+            if not credential_path or not bucket_name:
+                raise RuntimeError(
+                    "Set SHAREDSHED_FIREBASE_CREDENTIALS and "
+                    "SHAREDSHED_FIREBASE_STORAGE_BUCKET"
+                )
+
+            path = Path(credential_path).expanduser().resolve()
+            if not path.is_file():
+                raise FileNotFoundError(f"Firebase credential file not found: {path}")
+
+            try:
+                app = firebase_admin.get_app("sharedshed-locker")
+            except ValueError:
+                app = firebase_admin.initialize_app(
+                    credentials.Certificate(str(path)),
+                    {"storageBucket": bucket_name},
+                    name="sharedshed-locker",
+                )
+
+            self._app = app
+            self._db = firestore.client(app=app)
+            self._bucket = storage.bucket(app=app)
 
     def upload_evidence(self, package: dict[str, Any]) -> str:
-        """Upload one package and return its Firestore document path.
-
-        Uses stable evidence IDs so retries overwrite the same cloud objects.
-        Marks nothing locally; caller acknowledges only after this returns.
-        """
+        """Upload an evidence package; return its Firestore document path."""
         if self._db is None or self._bucket is None:
             raise RuntimeError("Call connect() first")
+
         evidence_id = package.get("evidence_id")
         if not isinstance(evidence_id, str) or len(evidence_id) != 32 or any(
             char not in "0123456789abcdef" for char in evidence_id
@@ -78,7 +85,6 @@ class CloudConnectivity:
             blob = self._bucket.blob(storage_path)
             blob.upload_from_filename(str(image), content_type="image/jpeg")
 
-        # The actual collection name and security model must be approved by the team.
         document = self._db.collection("lockerEvidence").document(evidence_id)
         document.set({
             "evidenceId": evidence_id,
@@ -94,17 +100,113 @@ class CloudConnectivity:
         return document.path
 
     def sync_pending_evidence(self) -> dict[str, Any]:
-        """Try each pending item once; keep failed items for a later retry."""
+        """Attempt each queued upload once; leave failures queued for retry."""
         if self._db is None:
             raise RuntimeError("Call connect() first")
         results: dict[str, Any] = {"uploaded": 0, "failed": 0, "errors": []}
         for package in self.evidence_handler.get_pending_evidence():
             evidence_id = package.get("evidence_id", "unknown")
             try:
-                cloud_reference = self.upload_evidence(package)
-                self.evidence_handler.mark_uploaded(evidence_id, cloud_reference)
+                remote_ref = self.upload_evidence(package)
+                self.evidence_handler.mark_uploaded(evidence_id, remote_ref)
                 results["uploaded"] += 1
             except Exception as exc:
                 results["failed"] += 1
                 results["errors"].append({"evidence_id": evidence_id, "error": str(exc)})
         return results
+
+    def verify_lender_dropoff(self, code: str) -> int:
+        """Authorize lender access, returning assigned locker number (1-4).
+
+        Each successful verification records a rate-limited attempt atomically.
+        It does NOT mark the code used or complete the drop-off; confirmation
+        remains in the mobile app. Raises ValueError to deny access.
+        """
+        if not isinstance(code, str) or len(code) != 6 or not code.isascii() or not code.isdigit():
+            raise ValueError("Access denied")
+
+        self.connect()
+        if self._db is None:
+            raise RuntimeError("Firestore is unavailable")
+
+        from firebase_admin import firestore
+
+        db = self._db
+        passcode_ref = db.collection("passcodes").document(code)
+        transaction = db.transaction()
+
+        @firestore.transactional
+        def authorize(txn):
+            # Firestore transactions: perform ALL reads before any writes.
+            passcode_snapshot = passcode_ref.get(transaction=txn)
+            if not passcode_snapshot.exists:
+                raise ValueError("Access denied")
+
+            passcode = passcode_snapshot.to_dict() or {}
+            if (
+                passcode.get("code") != code
+                or passcode.get("passcodeId") != code
+                or passcode.get("status") != "active"
+                or passcode.get("purpose") != "lender_dropoff"
+                or passcode.get("usedAt") is not None
+            ):
+                raise ValueError("Access denied")
+
+            reservation_id = passcode.get("reservationId")
+            locker_id = passcode.get("lockerId")
+            locker_numbers = {
+                "locker_1": 1,
+                "locker_2": 2,
+                "locker_3": 3,
+                "locker_4": 4,
+            }
+            if not isinstance(reservation_id, str) or not reservation_id or locker_id not in locker_numbers:
+                raise ValueError("Access denied")
+
+            reservation_ref = db.collection("reservations").document(reservation_id)
+            locker_ref = db.collection("lockers").document(locker_id)
+            reservation_snapshot = reservation_ref.get(transaction=txn)
+            locker_snapshot = locker_ref.get(transaction=txn)
+            if not reservation_snapshot.exists or not locker_snapshot.exists:
+                raise ValueError("Access denied")
+
+            reservation = reservation_snapshot.to_dict() or {}
+            locker = locker_snapshot.to_dict() or {}
+            if (
+                reservation.get("status") != "approved"
+                or reservation.get("pickupMethod") != "smart_locker"
+                or reservation.get("lockerId") != locker_id
+                or reservation.get("ownerUid") != passcode.get("userUid")
+                or locker.get("currentReservationId") != reservation_id
+                or locker.get("status") != "reserved"
+            ):
+                raise ValueError("Access denied")
+
+            valid_from = passcode.get("validFrom")
+            expires_at = passcode.get("expiresAt")
+            now = datetime.now(timezone.utc)
+            if not isinstance(valid_from, datetime) or not isinstance(expires_at, datetime):
+                raise ValueError("Access denied")
+            if valid_from.tzinfo is None or expires_at.tzinfo is None:
+                raise ValueError("Access denied")
+            if not valid_from <= now < expires_at:
+                raise ValueError("Access denied")
+
+            last_unlock = passcode.get("lastUnlockAt")
+            if last_unlock is not None:
+                if not isinstance(last_unlock, datetime) or last_unlock.tzinfo is None:
+                    raise ValueError("Access denied")
+                if (now - last_unlock).total_seconds() < 10:
+                    raise ValueError("Please wait before trying again")
+
+            attempts = passcode.get("unlockAttempts", 0)
+            if type(attempts) is not int or not 0 <= attempts < 10:
+                raise ValueError("Access denied")
+
+            txn.update(passcode_ref, {
+                "lastUnlockAt": now,
+                "unlockAttempts": attempts + 1,
+            })
+            return locker_numbers[locker_id]
+
+        return authorize(transaction)

@@ -12,15 +12,16 @@ Includes:
 
 MODES:
     python main.py
-        Run keypad, LCD, buzzer, camera and cloud test.
-        Relays remain OFF. No passcode authorization.
+        Run keypad, LCD, buzzer, camera and Firebase verification.
+        Relays remain OFF until explicitly enabled for supervised testing.
 
     python main.py --test-relays
         Manually test lockers 1-4 sequentially.
         Each relay activates for one second.
 
-Physical unlocking from keypad input is disabled until
-secure Firebase passcode verification is implemented.
+Physical unlocking requires --enable-unlock and a working
+CloudConnectivity.verify_lender_dropoff implementation.
+Only use with supervised, verified test reservations.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ import argparse
 import logging
 import queue
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from time import monotonic, sleep
 
 from keypad import initializeKeypad, getKey, cleanupKeypad
@@ -81,6 +83,7 @@ cloud = CloudConnectivity(evidence_handler)
 
 def camera_worker():
     """Capture images without blocking the keypad."""
+
     camera_ready = False
 
     try:
@@ -113,9 +116,7 @@ def camera_worker():
                         )
 
                     except Exception:
-                        LOGGER.exception(
-                            "Camera capture failed"
-                        )
+                        LOGGER.exception("Camera capture failed")
 
                 package = evidence_handler.prepare_evidence(
                     event_type="keypad_activity",
@@ -140,9 +141,7 @@ def camera_worker():
                 )
 
             except Exception:
-                LOGGER.exception(
-                    "Evidence preparation failed"
-                )
+                LOGGER.exception("Evidence preparation failed")
 
             finally:
                 capture_queue.task_done()
@@ -165,7 +164,6 @@ def upload_pending():
         return
 
     cloud.connect()
-
     result = cloud.sync_pending_evidence()
 
     remaining_ids = {
@@ -193,6 +191,7 @@ def upload_pending():
                 event_id,
                 f"lockerEvidence/{evidence_id}",
             )
+
             uploaded_events.add(event_id)
 
     LOGGER.info(
@@ -231,12 +230,7 @@ def firebase_worker():
 # ============================================================
 
 def test_all_relays():
-    """Test four locker relays sequentially.
-
-    This mode must be started explicitly from the terminal.
-    It never verifies passcodes or activates multiple relays
-    intentionally at once.
-    """
+    """Test all four locker relays sequentially."""
 
     LOGGER.info("Starting four-locker hardware test")
 
@@ -270,8 +264,11 @@ def test_all_relays():
                     f"Locker {locker_number} already active"
                 )
 
-            # Keep relay timeout handling responsive.
-            end_time = monotonic() + RELAY_TEST_DURATION + 0.15
+            end_time = (
+                monotonic()
+                + RELAY_TEST_DURATION
+                + 0.15
+            )
 
             while monotonic() < end_time:
                 updateRelays()
@@ -286,9 +283,7 @@ def test_all_relays():
 
             sleep(RELAY_TEST_PAUSE)
 
-        LOGGER.info(
-            "All four relay tests completed"
-        )
+        LOGGER.info("All four relay tests completed")
 
     except KeyboardInterrupt:
         LOGGER.warning("Relay test interrupted")
@@ -301,10 +296,10 @@ def test_all_relays():
 
 
 # ============================================================
-# MAIN KEYPAD AND EVIDENCE TEST
+# MAIN SYSTEM
 # ============================================================
 
-def run_system():
+def run_system(enable_unlock=False):
     """Run keypad, LCD, buzzer, camera and Firebase integration."""
 
     entered = ""
@@ -318,6 +313,12 @@ def run_system():
     camera_thread = None
     firebase_thread = None
 
+    verification_executor = ThreadPoolExecutor(
+        max_workers=1
+    )
+
+    pending_verification = None
+
     stop_event.clear()
 
     try:
@@ -328,7 +329,6 @@ def run_system():
         initializeRelays()
         relays_initialized = True
 
-        # Normal operation always begins with all relays OFF.
         turnAllRelaysOff()
 
         initializeKeypad()
@@ -339,7 +339,7 @@ def run_system():
 
         displayMessage(
             "SharedShed",
-            "Enter test digits",
+            "Enter passcode",
         )
 
         # ----------------------------------------------------
@@ -363,7 +363,11 @@ def run_system():
 
         LOGGER.info("SharedShed system started")
         LOGGER.info("Four relays initialized OFF")
-        LOGGER.info("Keypad unlocking DISABLED")
+
+        LOGGER.info(
+            "Keypad unlocking %s",
+            "ENABLED" if enable_unlock else "DISABLED",
+        )
 
         # ----------------------------------------------------
         # MAIN CONTROL LOOP
@@ -374,22 +378,113 @@ def run_system():
             key = getKey()
             now = monotonic()
 
-            # Update timed relay operations.
-            # No unlock requests are issued in this mode.
+            # Update relay timers every loop.
             updateRelays()
 
-            # End inactive keypad interaction.
+            # ------------------------------------------------
+            # FIREBASE AUTHORIZATION RESULT
+            # ------------------------------------------------
+
+            if (
+                pending_verification is not None
+                and pending_verification.done()
+            ):
+
+                completed = pending_verification
+                pending_verification = None
+
+                try:
+                    locker_number = completed.result()
+
+                    if locker_number not in (1, 2, 3, 4):
+                        raise ValueError(
+                            "Invalid locker number"
+                        )
+
+                    if not enable_unlock:
+
+                        LOGGER.info(
+                            "Authorized locker %s "
+                            "(dry run; relay OFF)",
+                            locker_number,
+                        )
+
+                        displayMessage(
+                            "Code verified",
+                            "Relay test OFF",
+                        )
+
+                    else:
+
+                        unlocked = unlockLocker(
+                            locker_number,
+                            unlockTime=5,
+                        )
+
+                        if not unlocked:
+                            raise RuntimeError(
+                                "Locker already active"
+                            )
+
+                        event_logger.log_event(
+                            event_type="locker_unlocked",
+                            locker_id=locker_number,
+                            details={
+                                "purpose": "lender_dropoff",
+                                "confirmation_required": True,
+                            },
+                        )
+
+                        displayMessage(
+                            f"Locker {locker_number} open",
+                            "Confirm in app",
+                        )
+
+                        LOGGER.info(
+                            "Authorized unlock: locker %s",
+                            locker_number,
+                        )
+
+                except ValueError:
+
+                    LOGGER.warning("Passcode denied")
+
+                    displayMessage(
+                        "Access denied",
+                        "Check your code",
+                    )
+
+                except Exception:
+
+                    LOGGER.exception(
+                        "Authorization or unlock failed"
+                    )
+
+                    displayMessage(
+                        "Unable to unlock",
+                        "Try again later",
+                    )
+
+            # ------------------------------------------------
+            # INTERACTION TIMEOUT
+            # ------------------------------------------------
+
             if (
                 interaction_active
                 and now - last_key_time > INTERACTION_TIMEOUT
             ):
+
                 interaction_active = False
                 entered = ""
 
                 displayMessage(
                     "SharedShed",
-                    "Enter test digits",
+                    "Enter passcode",
                 )
+
+            # ------------------------------------------------
+            # KEYPAD INPUT
+            # ------------------------------------------------
 
             if key is not None:
 
@@ -403,6 +498,7 @@ def run_system():
                 if key.isdigit():
 
                     if not interaction_active:
+
                         interaction_active = True
                         entered = ""
 
@@ -430,9 +526,10 @@ def run_system():
                     if len(entered) < MAX_DIGITS:
                         entered += key
 
+                    # Hide the actual passcode.
                     displayMessage(
-                        "Enter test digits:",
-                        entered,
+                        "Enter passcode:",
+                        "*" * len(entered),
                     )
 
                 # --------------------------------------------
@@ -444,8 +541,8 @@ def run_system():
                     entered = entered[:-1]
 
                     displayMessage(
-                        "Enter test digits:",
-                        entered,
+                        "Enter passcode:",
+                        "*" * len(entered),
                     )
 
                 # --------------------------------------------
@@ -454,24 +551,37 @@ def run_system():
 
                 elif key == "#":
 
-                    if interaction_active:
-
-                        LOGGER.info(
-                            "Test input submitted"
-                        )
-
-                        # Passcode verification not implemented.
-                        # No unlockLocker() call here.
+                    if pending_verification is not None:
 
                         displayMessage(
-                            "Input received",
-                            "TEST MODE ONLY",
+                            "Checking code...",
+                            "Please wait",
+                        )
+
+                    elif (
+                        interaction_active
+                        and len(entered) == MAX_DIGITS
+                    ):
+
+                        submitted_code = entered
+
+                        displayMessage(
+                            "Checking code...",
+                            "Please wait",
+                        )
+
+                        pending_verification = (
+                            verification_executor.submit(
+                                cloud.verify_lender_dropoff,
+                                submitted_code,
+                            )
                         )
 
                     else:
+
                         displayMessage(
-                            "SharedShed",
-                            "Enter test digits",
+                            "Invalid input",
+                            "Enter 6 digits",
                         )
 
                     entered = ""
@@ -484,10 +594,12 @@ def run_system():
         LOGGER.info("Shutdown requested")
 
     finally:
-        # Immediately turn off physical lock outputs.
+
+        # Immediately deactivate every relay.
         if relays_initialized:
             try:
                 turnAllRelaysOff()
+
             except Exception:
                 LOGGER.exception(
                     "Failed to deactivate relays"
@@ -495,7 +607,14 @@ def run_system():
 
         stop_event.set()
 
+        # Finish any pending Firebase verification safely.
+        verification_executor.shutdown(
+            wait=True,
+            cancel_futures=True,
+        )
+
         if camera_thread is not None:
+
             camera_thread.join(timeout=15)
 
             if camera_thread.is_alive():
@@ -504,6 +623,7 @@ def run_system():
                 )
 
         if firebase_thread is not None:
+
             firebase_thread.join(timeout=15)
 
             if firebase_thread.is_alive():
@@ -537,6 +657,15 @@ def main():
     )
 
     parser.add_argument(
+        "--enable-unlock",
+        action="store_true",
+        help=(
+            "Permit authorized physical unlocks "
+            "(supervised testing only)"
+        ),
+    )
+
+    parser.add_argument(
         "--test-relays",
         action="store_true",
         help="Test lockers 1-4 sequentially",
@@ -546,8 +675,11 @@ def main():
 
     if args.test_relays:
         test_all_relays()
+
     else:
-        run_system()
+        run_system(
+            enable_unlock=args.enable_unlock
+        )
 
 
 if __name__ == "__main__":
