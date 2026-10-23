@@ -3,9 +3,9 @@
   "main": "expo-router/entry",
   "version": "1.0.0",
   "scripts": {
-    "test": "node --test tests/locker-passcodes.test.cjs",
+    "test": "node --test tests/locker-passcodes.test.cjs tests/reservation-compatibility.test.cjs",
     "test:reviews": "node --test tests/reviews.test.cjs",
-    "test:integration": "firebase emulators:exec --only firestore --project demo-sharedshed-deferred --config ../firebase.emulators.json \"npm run test:reviews\"",
+    "test:integration": "firebase emulators:exec --only firestore,storage --project demo-sharedshed-deferred --config ../firebase.emulators.json \"node --test --test-concurrency=1 tests/reviews.test.cjs tests/listing-management.test.cjs\"",
     "start": "expo start",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",

@@ -68,5 +68,5 @@ explicit approval after reviewing its consumers and existing reservations.
 
 Deploy only the reviewed callable changes after approval. Avoid a blanket function
 deployment: other pickup/return/retrieval handlers exist in production but are not
-defined by this branch's two-entrypoint source. No function deletion is authorized.
+defined by this branch's locker setup/drop-off source. No function deletion is authorized.
 Validate the deployed flow after backend recovery and any approved reconciliation.

@@ -55,7 +55,7 @@ function backend() {
     new Function("exports", "require", compiled)(exports, name => {
       if (name === "firebase-admin/app") return { initializeApp: () => adminApp };
       if (name === "firebase-admin/firestore") return { ...adminRequire(name), getFirestore: () => admin };
-      if (name === "./locker-setup") return load("locker-setup.ts");
+      if (["./locker-setup", "./listing-management"].includes(name)) return load(`${name.slice(2)}.ts`);
       return adminRequire(name);
     });
     return exports;

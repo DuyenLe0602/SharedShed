@@ -1,4 +1,5 @@
 import CustomButton from "@/components/CustomButton";
+import OwnerListingActions from "@/components/listings/OwnerListingActions";
 import AvailabilityCalendar from "@/components/listings/AvailabilityCalendar";
 import ProfileAvatar from "@/components/profile/ProfileAvatar";
 import ReviewSummary from "@/components/reviews/ReviewSummary";
@@ -71,11 +72,11 @@ export default function ItemDetailsScreen() {
     );
   }
 
-  if (!listing || error) {
+  if (!listing || error || listing.status === "deleted") {
     return (
       <View style={styles.center}>
         <Text style={styles.error}>
-          {error ||
+          {listing?.status === "deleted" ? "This listing has been removed. Transaction history is preserved." : error ||
             "This listing could not be found."}
         </Text>
 
@@ -366,7 +367,8 @@ export default function ItemDetailsScreen() {
           </View>
         </Section>
 
-        {!ownListing && (
+        {!ownListing && listing.status !== "available" && <Text style={styles.ownText}>This listing is currently unavailable for new requests. Existing reservations remain active.</Text>}
+        {!ownListing && listing.status === "available" && (
           <>
             {!listing.lockerOnly && (
               <Section title="Pickup Method">
@@ -482,25 +484,7 @@ export default function ItemDetailsScreen() {
           </>
         )}
 
-        {ownListing && (
-          <View
-            style={
-              styles.ownNotice
-            }
-          >
-            <Text
-              style={
-                styles.ownText
-              }
-            >
-              This is your
-              listing. Owner
-              management controls
-              can be added here
-              later.
-            </Text>
-          </View>
-        )}
+        {ownListing && <OwnerListingActions listing={listing} />}
       </View>
     </ScrollView>
   );

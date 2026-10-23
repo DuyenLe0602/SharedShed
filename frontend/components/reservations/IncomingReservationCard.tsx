@@ -1,8 +1,9 @@
 import ReservationReview from "@/components/reviews/ReservationReview";
+import ListingHistoryNotice from "@/components/reservations/ListingHistoryNotice";
 import ReviewSummary from "@/components/reviews/ReviewSummary";
 import { COLORS } from "@/constants/colors";
 import { useActivePasscode } from "@/hooks/useActivePasscode";
-import { useListing } from "@/hooks/useListing";
+import { useReservationListing } from "@/hooks/useReservationListing";
 import {
   confirmLenderDropoff,
   confirmLenderRetrieval,
@@ -12,6 +13,7 @@ import {
 } from "@/services/reservation-service";
 import type { Passcode } from "@/types/passcode";
 import type { Reservation } from "@/types/reservation";
+import { agreedDeposit, agreedRate } from "@/utils/reservation-pricing";
 import { Image } from "expo-image";
 import { useState } from "react";
 import {
@@ -31,9 +33,7 @@ type IncomingReservationCardProps = {
 export default function IncomingReservationCard({
   reservation,
 }: IncomingReservationCardProps) {
-  const { listing, loading, error } = useListing(
-    reservation.listingId,
-  );
+  const { listing, loading, notice } = useReservationListing(reservation);
 
   const [processing, setProcessing] = useState<
     "approved" | "declined" | null
@@ -287,32 +287,6 @@ export default function IncomingReservationCard({
     }
   };
 
-  if (loading) {
-    return (
-      <View style={styles.card}>
-        <ActivityIndicator
-          color={COLORS.sharedBlue}
-          size="small"
-        />
-      </View>
-    );
-  }
-
-  if (!listing || error) {
-    return (
-      <View style={styles.card}>
-        <Text style={styles.error}>
-          {error ||
-            "This listing could not be loaded."}
-        </Text>
-
-        <Text style={styles.fallbackId}>
-          Listing ID: {reservation.listingId}
-        </Text>
-      </View>
-    );
-  }
-
   const showInitialDropoff =
     reservation.pickupMethod === "smart_locker" &&
     reservation.status === "approved";
@@ -324,17 +298,11 @@ export default function IncomingReservationCard({
   return (
     <View style={styles.card}>
       <View style={styles.topRow}>
-        <Image
-          source={{
-            uri: listing.imageUrls?.[0],
-          }}
-          style={styles.image}
-          contentFit="cover"
-        />
+        {listing?.imageUrls[0] ? <Image source={{ uri: listing.imageUrls[0] }} style={styles.image} contentFit="cover" /> : <View style={styles.image} />}
 
         <View style={styles.mainInfo}>
           <Text style={styles.title}>
-            {listing.title}
+            {listing?.title ?? (loading ? "Loading item details…" : "Item details unavailable")}
           </Text>
 
           <Text style={styles.ownerLabel}>
@@ -348,6 +316,7 @@ export default function IncomingReservationCard({
         </View>
       </View>
 
+      <ListingHistoryNotice notice={notice} fallbackStyle={styles.passcodeError} />
       <View style={styles.divider} />
 
       <ReviewSummary uid={reservation.borrowerUid} label="Borrower" />
@@ -370,10 +339,7 @@ export default function IncomingReservationCard({
           </Text>
 
           <Text style={styles.value}>
-            $
-            {reservation.ratePerDaySnapshot.toFixed(
-              2,
-            )}
+            {agreedRate(reservation.ratePerDaySnapshot)}
           </Text>
         </View>
 
@@ -383,11 +349,7 @@ export default function IncomingReservationCard({
           </Text>
 
           <Text style={styles.value}>
-            {reservation.depositSnapshot === null
-              ? "No deposit"
-              : `$${reservation.depositSnapshot.toFixed(
-                  2,
-                )}`}
+            {agreedDeposit(reservation.depositSnapshot)}
           </Text>
         </View>
       </View>

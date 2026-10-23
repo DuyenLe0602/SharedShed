@@ -412,6 +412,26 @@ service cloud.firestore {
     }
 
 
+    // Owner clients may only maintain a single pending request's date block.
+    // All listing edits, visibility changes, and tombstones use the trusted callable.
+    function ownerReservationDateChange(listingId) {
+      let removed = resource.data.unavailableDateRanges.removeAll(request.resource.data.unavailableDateRanges);
+      let id = removed[0].reservationId;
+      let before = get(/databases/$(database)/documents/reservations/$(id)).data;
+      let after = getAfter(/databases/$(database)/documents/reservations/$(id)).data;
+      let oldRange = {'reservationId': id, 'startDate': before.startDate, 'endDate': before.endDate, 'status': 'pending'};
+      let approvedRange = {'reservationId': id, 'startDate': before.startDate, 'endDate': before.endDate, 'status': 'approved'};
+      let oldRanges = resource.data.unavailableDateRanges;
+      let newRanges = request.resource.data.unavailableDateRanges;
+      return id is string && before.listingId == listingId && before.ownerUid == request.auth.uid
+        && before.status == 'pending' && after.status in ['approved', 'declined']
+        && oldRanges.hasAny([oldRange])
+        && ((after.status == 'declined' && newRanges == oldRanges.removeAll([oldRange]))
+          || (after.status == 'approved' && newRanges.size() == oldRanges.size()
+            && newRanges.hasAny([approvedRange])
+            && newRanges.removeAll([approvedRange]) == oldRanges.removeAll([oldRange])));
+    }
+
     // =========================================================
     // LISTINGS
     // =========================================================
@@ -494,49 +514,21 @@ service cloud.firestore {
       allow update: if request.auth != null
         && (
 
-          // Listing owner updates their listing.
-          (
-            request.auth.uid ==
-              resource.data.ownerUid
-
-            && request.resource.data
-              .diff(resource.data)
-              .affectedKeys()
-              .hasOnly([
-                'title',
-                'description',
-                'category',
-                'condition',
-                'ratePerDay',
-                'deposit',
-                'lockerOnly',
-                'imageUrls',
-                'unavailableDateRanges',
-                'status',
-                'updatedAt'
-              ])
-
-            && validListing(
-              request.resource.data,
-              listingId,
-              resource.data.ownerUid
-            )
-
-            && request.resource.data.ownerUid ==
-              resource.data.ownerUid
-
-            && request.resource.data.listingId ==
-              resource.data.listingId
-
-            && request.resource.data.createdAt ==
-              resource.data.createdAt
-          )
+          // Owner transaction responses remain usable while a listing is paused.
+          (request.auth.uid == resource.data.ownerUid
+            && resource.data.status != 'deleted'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['unavailableDateRanges', 'reservationActionId', 'updatedAt'])
+            && ownerReservationDateChange(listingId))
 
           ||
 
           // Borrower creates a matching reservation
           // and blocks the requested dates.
           (
+            resource.data.status == 'available'
+            && request.resource.data.status == 'available'
+            &&
             request.auth.uid !=
               resource.data.ownerUid
 
@@ -715,6 +707,7 @@ service cloud.firestore {
           'lockerId',
           'ratePerDaySnapshot',
           'depositSnapshot',
+          'listingSnapshot',
           'paymentStatus',
           'createdAt',
           'updatedAt'
@@ -748,6 +741,21 @@ service cloud.firestore {
           'in_person',
           'smart_locker'
         ]
+
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'available'
+        && getAfter(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'available'
+        && getAfter(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.unavailableDateRanges.hasAny([{
+          'reservationId': reservationId, 'startDate': request.resource.data.startDate,
+          'endDate': request.resource.data.endDate, 'status': 'pending'
+        }])
+        && request.resource.data.ratePerDaySnapshot == get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ratePerDay
+        && request.resource.data.depositSnapshot == get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.deposit
+        && (!('listingSnapshot' in request.resource.data)
+          || (request.resource.data.listingSnapshot is map
+            && request.resource.data.listingSnapshot.unavailableDateRanges == []
+            && request.resource.data.listingSnapshot.listingId == request.resource.data.listingId
+            && request.resource.data.listingSnapshot.diff(get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data)
+              .affectedKeys().hasOnly(['unavailableDateRanges', 'listingId'])))
 
         // Locker is assigned later by trusted backend.
         && request.resource.data.lockerId == null
@@ -884,6 +892,11 @@ service cloud.firestore {
     // =========================================================
     // PASSCODES
     // =========================================================
+
+    match /reservationListingSnapshots/{reservationId} {
+      allow read: if isReservationParticipant(reservationId);
+      allow write: if false;
+    }
 
     match /passcodes/{passcodeId} {
 

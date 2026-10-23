@@ -100,7 +100,7 @@ export async function requestListingDates(
 
   let listingOwnerUid = "";
 
-  await runTransaction(db, async (transaction) => {
+  try { await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(listingRef);
 
     if (!snapshot.exists()) {
@@ -108,9 +108,8 @@ export async function requestListingDates(
     }
 
     const listing = {
-      listingId: snapshot.id,
-
       ...snapshot.data(),
+      listingId: snapshot.id,
     } as Listing;
 
     listingOwnerUid = listing.ownerUid;
@@ -177,6 +176,10 @@ export async function requestListingDates(
 
       lockerId: null,
 
+      // Legacy listings keep the 7fa2114 payload until a deployed owner action
+      // explicitly opts this listing into the snapshot-capable rules/schema.
+      ...(listing.reservationSnapshotVersion === 1 ? { listingSnapshot: { ...listing, unavailableDateRanges: [] } } : {}),
+
       ratePerDaySnapshot: listing.ratePerDay,
 
       depositSnapshot: listing.deposit,
@@ -197,7 +200,12 @@ export async function requestListingDates(
 
       updatedAt: serverTimestamp(),
     });
-  });
+  }); } catch (cause) {
+    if (typeof cause === "object" && cause !== null && "code" in cause && cause.code === "permission-denied") {
+      throw new Error("This request could not be saved. Listing availability, pricing, or access may have changed. Reload the listing and confirm the details before trying again.");
+    }
+    throw cause;
+  }
 
   await createNotification({
     userId: listingOwnerUid,
@@ -328,9 +336,8 @@ export async function respondToReservation(
       }
 
       const listing = {
-        listingId: listingSnapshot.id,
-
         ...listingSnapshot.data(),
+        listingId: listingSnapshot.id,
       } as Listing;
 
       const currentRanges = listing.unavailableDateRanges ?? [];

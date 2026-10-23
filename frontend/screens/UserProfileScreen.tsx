@@ -34,6 +34,7 @@ export default function UserProfileScreen({ uid, onLogout }: { uid?: string; onL
       <ProfileReviews reviews={reviews.reviews} loading={reviews.loading} error={reviews.error} />
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Listings</Text>
+        {isCurrentUser && <Pressable onPress={() => router.push("/profile/listings" as Href)}><Text style={styles.retry}>Manage Listings</Text></Pressable>}
         {activeListings.loading ? <ActivityIndicator color={COLORS.sharedBlue} accessibilityLabel="Loading listings" />
           : activeListings.error ? <Text style={styles.error}>Could not load listings: {activeListings.error}</Text>
           : activeListings.listings.length ? activeListings.listings.map(listing => (

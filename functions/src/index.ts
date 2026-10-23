@@ -3,9 +3,24 @@ import { getFirestore } from "firebase-admin/firestore";
 import { error as logError } from "firebase-functions/logger";
 import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https";
 import { setupLockerStage } from "./locker-setup";
+import { manageOwnerListing } from "./listing-management";
+import { getStorage } from "firebase-admin/storage";
 
 initializeApp();
 const db = getFirestore();
+
+export const manageListing = onCall(async request => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  try {
+    return await manageOwnerListing(db, request.auth.uid, request.data ?? {}, getStorage().bucket().name);
+  } catch (cause) {
+    if (cause instanceof HttpsError) throw cause;
+    logError("Listing management failed", {
+      errorCode: typeof cause === "object" && cause !== null && "code" in cause ? cause.code : "unknown",
+    });
+    throw new HttpsError("unavailable", "Listing management is temporarily unavailable.");
+  }
+});
 
 async function runLockerAction(request: CallableRequest, stage: "dropoff" | "pickup") {
   if (!request.auth) throw new HttpsError("unauthenticated", "You must be signed in.");

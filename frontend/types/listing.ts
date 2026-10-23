@@ -21,7 +21,8 @@ export type ListingStatus =
   | "available"
   | "paused"
   | "reserved"
-  | "archived";
+  | "archived"
+  | "deleted";
 
 export type UnavailableDateRange = {
   startDate: string;
@@ -32,6 +33,9 @@ export type UnavailableDateRange = {
 
 export type Listing = {
   listingId: string;
+  managementVersion?: number;
+  reservationSnapshotVersion?: number;
+  deletedAt?: Timestamp;
 
   ownerUid: string;
   ownerUsername: string;
@@ -78,4 +82,5 @@ export type ListingDraft = Pick<
 export type LocalListingImage = {
   uri: string;
   mimeType?: string;
+  storageUrl?: string;
 };
