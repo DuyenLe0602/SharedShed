@@ -869,6 +869,7 @@ export function subscribeToAvailableListings(
   onError: (
     error: Error,
   ) => void,
+  ownerUid?: string,
 ): Unsubscribe {
   const listingsQuery = query(
     collection(db, "listings"),
@@ -878,6 +879,7 @@ export function subscribeToAvailableListings(
       "==",
       "available",
     ),
+    ...(ownerUid ? [where("ownerUid", "==", ownerUid)] : []),
   );
 
   return onSnapshot(

@@ -29,6 +29,40 @@ type LockerAssignmentResult = {
   passcode: string;
 };
 
+/** Messages are selected from known codes; server messages/details stay out of the UI. */
+export function lockerSetupErrorMessage(cause: unknown): string {
+  const rawCode = typeof cause === "object" && cause !== null && "code" in cause ? cause.code : "";
+  const code = typeof rawCode === "string" ? rawCode.replace(/^functions\//, "") : "";
+  switch (code) {
+    case "resource-exhausted": return "No Smart Lockers are currently available. Your reservation is approved. Retry setup when a locker becomes available.";
+    case "unauthenticated": return "Please sign in again before retrying locker setup.";
+    case "permission-denied": return "Only the lender can set up this reservation’s locker.";
+    case "not-found": return "This reservation could not be found. Refresh your reservations.";
+    case "failed-precondition": return "Locker setup cannot continue in its current state. Refresh the reservation; if it persists, contact support to check the existing assignment.";
+    case "deadline-exceeded": return "Locker access has expired or the request timed out. Refresh the reservation and retry setup.";
+    default: return "Smart Locker setup is temporarily unavailable. Your approval is saved. Please retry later.";
+  }
+}
+
+/** This recovery call never approves again, sends duplicate notifications, or releases a locker. */
+export async function retrySmartLockerSetup(reservationId: string): Promise<LockerAssignmentResult> {
+  if (!auth.currentUser) throw new Error("Please sign in again before retrying locker setup.");
+  if (!reservationId) throw new Error("Reservation ID is required.");
+  const assignLocker = httpsCallable<{ reservationId: string }, LockerAssignmentResult>(
+    getFunctions(), "assignLockerAndCreateDropoffPasscode",
+  );
+  try {
+    const result = (await assignLocker({ reservationId })).data;
+    if (!result || typeof result.lockerId !== "string" || !result.lockerId
+        || typeof result.passcode !== "string" || !/^\d{6}$/.test(result.passcode)) {
+      throw new Error("Incomplete locker setup response.");
+    }
+    return result;
+  } catch (cause) {
+    throw new Error(lockerSetupErrorMessage(cause));
+  }
+}
+
 function rangesOverlap(
   startA: string,
   endA: string,
@@ -346,66 +380,38 @@ export async function respondToReservation(
     },
   );
 
-  await createNotification({
-    userId: borrowerUid,
-    type:
-      decision === "approved" ? "reservation_approved" : "reservation_declined",
-    title:
-      decision === "approved" ? "Reservation approved" : "Reservation declined",
-    body:
-      decision === "approved"
-        ? "Your reservation request was approved."
-        : "Your reservation request was declined.",
-    reservationId,
-    listingId,
-    relatedUserId: user.uid,
-  });
-
-  /*
-   * Nothing else is required when:
-   *
-   * - the reservation was declined
-   * - the reservation uses in-person pickup
-   */
-  if (decision !== "approved" || pickupMethod !== "smart_locker") {
-    return;
+  // Approval remains saved if setup fails. Recover through the separate idempotent callable.
+  let setupFailure: unknown;
+  if (decision === "approved" && pickupMethod === "smart_locker") {
+    try {
+      await retrySmartLockerSetup(reservationId);
+    } catch (cause) {
+      setupFailure = cause;
+    }
   }
 
-  /*
-   * Smart Locker reservation.
-   *
-   * The sensitive locker assignment and passcode
-   * generation happens in the trusted backend.
-   */
-  const functions = getFunctions();
-
-  const assignLocker = httpsCallable<
-    {
-      reservationId: string;
-    },
-    LockerAssignmentResult
-  >(functions, "assignLockerAndCreateDropoffPasscode");
-
+  // Notification delivery must not prevent locker setup or undo approval.
   try {
-    await assignLocker({
+    await createNotification({
+      userId: borrowerUid,
+      type:
+        decision === "approved" ? "reservation_approved" : "reservation_declined",
+      title:
+        decision === "approved" ? "Reservation approved" : "Reservation declined",
+      body:
+        decision === "approved"
+          ? pickupMethod === "smart_locker"
+            ? "Your reservation is approved. Wait for the lender to confirm drop-off before collecting the item."
+            : "Your reservation request was approved."
+          : "Your reservation request was declined.",
       reservationId,
+      listingId,
+      relatedUserId: user.uid,
     });
   } catch (cause) {
-    /*
-     * The reservation has already been approved,
-     * but locker setup failed.
-     *
-     * We surface the failure instead of silently
-     * pretending the locker setup succeeded.
-     */
-    if (cause instanceof Error) {
-      throw new Error(
-        `Reservation approved, but Smart Locker setup failed: ${cause.message}`,
-      );
-    }
-
-    throw new Error("Reservation approved, but Smart Locker setup failed.");
+    console.error("Reservation updated, but notification delivery failed:", cause);
   }
+  if (setupFailure) throw setupFailure;
 }
 
 /*

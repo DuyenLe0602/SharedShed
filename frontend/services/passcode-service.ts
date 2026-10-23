@@ -12,12 +12,14 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
   where,
+  type Unsubscribe,
 } from "firebase/firestore";
 
 const PASSCODE_VALID_HOURS = 24;
@@ -180,10 +182,10 @@ export async function createPasscode(
  * This query is scoped to a reservation that the
  * signed-in user participates in.
  */
-export async function getActivePasscodeForPurpose(
+function activePasscodeQuery(
   reservationId: string,
   purpose: PasscodePurpose,
-): Promise<Passcode | null> {
+) {
   const user = auth.currentUser;
 
   if (!user) {
@@ -198,7 +200,7 @@ export async function getActivePasscodeForPurpose(
     );
   }
 
-  const passcodeQuery = query(
+  return query(
     collection(db, "passcodes"),
 
     where(
@@ -225,24 +227,53 @@ export async function getActivePasscodeForPurpose(
       "active",
     ),
   );
-
-  const snapshot =
-    await getDocs(passcodeQuery);
-
-  if (snapshot.empty) {
-    return null;
-  }
-
-  const passcodeDocument =
-    snapshot.docs[0];
-
-  return {
-    passcodeId:
-      passcodeDocument.id,
-
-    ...passcodeDocument.data(),
-  } as Passcode;
 }
+
+export async function getActivePasscodeForPurpose(
+  reservationId: string,
+  purpose: PasscodePurpose,
+): Promise<Passcode | null> {
+  const snapshot = await getDocs(activePasscodeQuery(reservationId, purpose));
+  return selectUsablePasscode(snapshot.docs.map(item => ({ ...item.data(), passcodeId: item.id }) as Passcode));
+}
+
+function selectUsablePasscode(codes: Passcode[]): Passcode | null {
+  const now = Date.now();
+  return codes.filter(code => code.validFrom?.toMillis() <= now && code.expiresAt?.toMillis() > now)
+    .sort((a, b) => b.validFrom.toMillis() - a.validFrom.toMillis() || a.passcodeId.localeCompare(b.passcodeId))[0] ?? null;
+}
+
+/** Retire the displayed code at expiration even when Firestore has not changed its status. */
+export function subscribeToActivePasscodeForPurpose(
+  reservationId: string,
+  purpose: PasscodePurpose,
+  onData: (passcode: Passcode | null) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const stop = onSnapshot(
+    activePasscodeQuery(reservationId, purpose),
+    (snapshot) => {
+      const codes = snapshot.docs.map(item => ({ ...item.data(), passcodeId: item.id }) as Passcode);
+      const refresh = () => {
+        if (stopped) return;
+        clearTimeout(timer);
+        onData(selectUsablePasscode(codes));
+        // A consumer may unsubscribe while processing the new code.
+        if (stopped) return;
+        const now = Date.now();
+        const boundaries = codes.flatMap(code => [code.validFrom?.toMillis(), code.expiresAt?.toMillis()])
+          .filter(time => Number.isFinite(time) && time > now);
+        if (boundaries.length) timer = setTimeout(refresh, Math.min(Math.min(...boundaries) - now, 2147483647));
+      };
+      refresh();
+    },
+    (cause) => { clearTimeout(timer); onError(cause); },
+  );
+  return () => { stopped = true; clearTimeout(timer); stop(); };
+}
+
 /*
  * Check whether a passcode is still valid.
  *

@@ -4,7 +4,8 @@ export type NotificationType =
   | "new_message"
   | "reservation_request"
   | "reservation_approved"
-  | "reservation_declined";
+  | "reservation_declined"
+  | "review_received";
 
 export type AppNotification = {
   notificationId: string;

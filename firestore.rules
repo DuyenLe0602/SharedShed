@@ -106,6 +106,181 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+
+      match /notifications/{notificationId} {
+
+        allow read: if signedInAs(uid);
+
+        allow create: if request.auth != null
+
+          && request.resource.data.keys().hasOnly([
+            'userId',
+            'type',
+            'title',
+            'body',
+            'read',
+            'createdAt',
+            'conversationId',
+            'reservationId',
+            'listingId',
+            'relatedUserId'
+          ])
+
+          && request.resource.data.userId == uid
+
+          && request.resource.data.relatedUserId ==
+            request.auth.uid
+
+          && request.resource.data.read == false
+
+          && request.resource.data.createdAt is timestamp
+
+          && (
+
+            // CASE 1:
+            // Borrower sends reservation request notification to owner
+            (
+              request.resource.data.type ==
+                'reservation_request'
+
+              && request.resource.data.reservationId is string
+              && request.resource.data.listingId is string
+
+              && exists(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              )
+
+              && get(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              ).data.listingId ==
+                request.resource.data.listingId
+
+              && get(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              ).data.ownerUid == uid
+
+              && get(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              ).data.borrowerUid ==
+                request.auth.uid
+
+              && get(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              ).data.status == 'pending'
+            )
+
+            ||
+
+            // CASE 2:
+            // Owner sends approved notification to borrower
+            (
+              request.resource.data.type ==
+                'reservation_approved'
+
+              && request.resource.data.reservationId is string
+              && request.resource.data.listingId is string
+
+              && exists(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              )
+
+              && get(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              ).data.listingId ==
+                request.resource.data.listingId
+
+              && get(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              ).data.borrowerUid == uid
+
+              && get(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              ).data.ownerUid ==
+                request.auth.uid
+
+              && get(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              ).data.status == 'approved'
+            )
+
+            ||
+
+            // CASE 3:
+            // Owner sends declined notification to borrower
+            (
+              request.resource.data.type ==
+                'reservation_declined'
+
+              && request.resource.data.reservationId is string
+              && request.resource.data.listingId is string
+
+              && exists(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              )
+
+              && get(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              ).data.listingId ==
+                request.resource.data.listingId
+
+              && get(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              ).data.borrowerUid == uid
+
+              && get(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              ).data.ownerUid ==
+                request.auth.uid
+
+              && get(
+                /databases/$(database)/documents/reservations/$(request.resource.data.reservationId)
+              ).data.status == 'declined'
+            )
+
+            ||
+
+            // CASE 4:
+            // One conversation participant sends a message notification
+            // to the other participant
+            (
+              request.resource.data.type == 'new_message'
+
+              && request.resource.data.conversationId
+                is string
+
+              && exists(
+                /databases/$(database)/documents/conversations/$(request.resource.data.conversationId)
+              )
+
+              && request.auth.uid in get(
+                /databases/$(database)/documents/conversations/$(request.resource.data.conversationId)
+              ).data.participantUids
+
+              && uid in get(
+                /databases/$(database)/documents/conversations/$(request.resource.data.conversationId)
+              ).data.participantUids
+
+              && uid != request.auth.uid
+            )
+
+            ||
+
+            // CASE 5: A saved review notifies its recipient once.
+            (
+              request.resource.data.type == 'review_received'
+              && request.resource.data.reservationId is string
+              && validReviewNotification(request.resource.data, uid, notificationId)
+            )
+          );
+
+        allow update: if signedInAs(uid)
+          && request.resource.data
+            .diff(resource.data)
+            .affectedKeys()
+            .hasOnly(['read']);
+
+        allow delete: if false;
+      }
     }
 
 
@@ -754,11 +929,65 @@ service cloud.firestore {
     // REVIEWS
     // =========================================================
 
+    function validReviewParticipants(data) {
+      let reservation = get(
+        /databases/$(database)/documents/reservations/$(data.reservationId)
+      ).data;
+      return reservation.status == 'completed'
+        && data.reviewerUid != data.revieweeUid
+        && (
+          (data.reviewerRole == 'borrower'
+            && data.reviewerUid == reservation.borrowerUid
+            && data.revieweeUid == reservation.ownerUid)
+          ||
+          (data.reviewerRole == 'lender'
+            && data.reviewerUid == reservation.ownerUid
+            && data.revieweeUid == reservation.borrowerUid)
+        );
+    }
+
+    function validReviewNotification(data, uid, notificationId) {
+      let reviewId = data.reservationId + '_' + request.auth.uid;
+      let review = get(
+        /databases/$(database)/documents/reviews/$(reviewId)
+      ).data;
+      return notificationId == 'review_' + reviewId
+        && review.reviewerUid == request.auth.uid
+        && review.revieweeUid == uid
+        && data.listingId == get(
+          /databases/$(database)/documents/reservations/$(data.reservationId)
+        ).data.listingId
+        && data.title == 'New review received'
+        && data.body == 'You received a new ' + string(review.rating) + '-star review.'
+        && data.createdAt == request.time;
+    }
+
     match /reviews/{reviewId} {
 
       allow read: if request.auth != null;
 
-      allow write: if false;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasAll([
+          'reservationId', 'reviewerUid', 'revieweeUid',
+          'reviewerRole', 'rating', 'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'reservationId', 'reviewerUid', 'revieweeUid',
+          'reviewerRole', 'rating', 'comment', 'createdAt'
+        ])
+        && request.resource.data.reservationId is string
+        && request.resource.data.reviewerUid == request.auth.uid
+        && request.resource.data.revieweeUid is string
+        && reviewId == request.resource.data.reservationId + '_' + request.auth.uid
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && request.resource.data.get('comment', '') is string
+        && request.resource.data.get('comment', '').size() <= 1000
+        && request.resource.data.createdAt == request.time
+        && validReviewParticipants(request.resource.data);
+
+      allow update, delete: if false;
     }
   }
 }
