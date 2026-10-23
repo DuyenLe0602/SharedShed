@@ -88,9 +88,16 @@ the local Firestore/Storage emulators and `demo-sharedshed-deferred`; no product
 fixtures or records are written. Tests exercise actual callable/service code and
 security rules, including the existing reviews and Smart Locker regression suite.
 
-Before testing owner mutations against the normal production-connected Expo Go
-configuration, separately approve and deploy **only** the new `manageListing`
-callable and reviewed Firestore/Storage rules. Deploy the rules before enabling the callable: successful owner mutations mark
+See [the deployment runbook](listing-management-deployment.md) for the current
+readiness findings, deployment commands, prerequisites, and rollback procedure.
+
+The reviewed rules and `manageListing` were deployed with approval on 2026-10-23.
+The user subsequently confirmed Listing Management works as intended in Expo Go.
+See the [deployment report](listing-management-deployment-report-2026-10-23.md)
+for released versions, verification evidence, and the user testing follow-up.
+
+For future approved rollouts, deploy **only** `manageListing` and the reviewed
+Firestore/Storage rules. Deploy the rules before enabling the callable: successful owner mutations mark
 listings as snapshot-capable. Requests for those marked listings require the new
 snapshot-aware rules. Unmarked legacy requests keep working before deployment. Verify the default Storage bucket and authorize
 the Storage rules' Firestore access when prompted by Firebase. No new composite
@@ -102,7 +109,7 @@ emulators by this work. Automated tests configure their own isolated demo client
 For interactive emulator testing, use an explicitly configured development client
 against the demo project rather than production accounts/data.
 
-No deployment, data migration, push, merge, or commit was performed. Existing
+No data migration is included. Existing
 deployed pickup/return/retrieval handlers and the old passcode scheduler must not
 be removed by a blanket Functions deployment. See [Smart Locker recovery](smart-locker-recovery.md).
 
@@ -146,9 +153,8 @@ missing deployment versus missing document, persisted saves, and an emulator run
 with the exact `7fa2114` security rules. The baseline-rules test changes rules only
 on localhost in the demo project and restores the current rules afterward.
 
-Owner mutations still need the explicitly approved deployment listed above.
-Local tests do not establish production readiness or deploy anything. Test
-Borrowing/Lending compatibility independently first; then verify mutations in
-an emulator or after approved deployment. A request racing a price change can be
+Deployment and user-reported Expo Go validation are complete. Future regression
+checks should verify Borrowing/Lending compatibility and owner mutations in an
+emulator before any approved deployment. A request racing a price change can be
 rejected by rules before SDK retry: the client asks the user to reload and confirm
 the current terms instead of automatically accepting a changed price.

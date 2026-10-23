@@ -317,6 +317,14 @@ service cloud.firestore {
     // LISTING VALIDATION
     // =========================================================
 
+    // Preserve the deployed policy for legacy in-person listing records.
+    function validListingPickupPolicy(data) {
+      return (data.keys().hasAny(['lockerOnly'])
+          && data.lockerOnly is bool)
+        || (!data.keys().hasAny(['lockerOnly'])
+          && data.get('pickupMethod', '') == 'in_person');
+    }
+
     function validListing(data, listingId, uid) {
       return data.listingId == listingId
         && data.ownerUid == uid
@@ -350,7 +358,7 @@ service cloud.firestore {
           )
         )
 
-        && data.lockerOnly is bool
+        && validListingPickupPolicy(data)
 
         && data.imageUrls is list
         && data.imageUrls.size() >= 1
@@ -565,7 +573,8 @@ service cloud.firestore {
             resource.data.participantUids
         );
 
-      allow list: if false;
+      allow list: if request.auth != null
+        && request.auth.uid in resource.data.participantUids;
 
       allow create: if request.auth != null
 
@@ -760,10 +769,14 @@ service cloud.firestore {
         // Locker is assigned later by trusted backend.
         && request.resource.data.lockerId == null
 
+        && validListingPickupPolicy(getAfter(
+          /databases/$(database)/documents/listings/$(request.resource.data.listingId)
+        ).data)
+
         && (
           !getAfter(
             /databases/$(database)/documents/listings/$(request.resource.data.listingId)
-          ).data.lockerOnly
+          ).data.get('lockerOnly', false)
 
           ||
 
@@ -784,8 +797,8 @@ service cloud.firestore {
             'updatedAt'
           ])
 
-        && request.resource.data.lockerId ==
-          resource.data.lockerId
+        && request.resource.data.get('lockerId', null) ==
+          resource.data.get('lockerId', null)
 
         && (
 
@@ -854,6 +867,38 @@ service cloud.firestore {
 
 
       allow delete: if false;
+
+      // Retain deployed condition-report access alongside listing management.
+      match /conditionLogs/{stage} {
+        allow read: if isReservationParticipant(reservationId);
+
+        allow create: if isReservationParticipant(reservationId)
+          && request.resource.data.keys().hasOnly([
+            'reservationId', 'listingId', 'stage', 'createdByUid',
+            'condition', 'notes', 'photos', 'createdAt'
+          ])
+          && request.resource.data.reservationId == reservationId
+          && request.resource.data.stage == stage
+          && stage in ['before_handoff', 'before_return']
+          && request.resource.data.listingId ==
+            get(/databases/$(database)/documents/reservations/$(reservationId)).data.listingId
+          && request.resource.data.createdByUid == request.auth.uid
+          && request.resource.data.condition in ['excellent', 'good', 'fair', 'damaged']
+          && request.resource.data.notes is string
+          && request.resource.data.notes.size() <= 1000
+          && request.resource.data.photos is list
+          && request.resource.data.photos.size() >= 1
+          && request.resource.data.photos.size() <= 5
+          && request.resource.data.createdAt is timestamp
+          && ((stage == 'before_handoff'
+              && request.auth.uid == get(/databases/$(database)/documents/reservations/$(reservationId)).data.ownerUid
+              && get(/databases/$(database)/documents/reservations/$(reservationId)).data.status == 'approved')
+            || (stage == 'before_return'
+              && request.auth.uid == get(/databases/$(database)/documents/reservations/$(reservationId)).data.borrowerUid
+              && get(/databases/$(database)/documents/reservations/$(reservationId)).data.status == 'checked_out'));
+
+        allow update, delete: if false;
+      }
     }
 
 

@@ -379,6 +379,67 @@ test("Listing owner management and historical safety", async t => {
       const rid = await service(borrower, "reservation-service.ts").requestListingDates(key, "2026-12-20", "2026-12-21", "in_person");
       assert.equal((await read(`reservations/${rid}`)).listingSnapshot.listingId, key);
     });
+    await t.test("deployed legacy in-person listings and reservations without lockerId remain usable", async () => {
+      const key = await listing("deployed-legacy-policy");
+      await db.doc(`listings/${key}`).update({ lockerOnly: AF.FieldValue.delete(), pickupMethod: "in_person" });
+      const rid = await service(borrower, "reservation-service.ts").requestListingDates(key, "2026-12-20", "2026-12-21", "in_person");
+      await db.doc(`reservations/${rid}`).update({ lockerId: AF.FieldValue.delete() });
+      await service(owner, "reservation-service.ts").respondToReservation(rid, "approved");
+      assert.equal((await read(`reservations/${rid}`)).status, "approved");
+      await F.updateDoc(F.doc(clients[owner], "reservations", rid), { status: "checked_out", updatedAt: F.serverTimestamp() });
+      await F.updateDoc(F.doc(clients[borrower], "reservations", rid), { status: "ready_to_return", updatedAt: F.serverTimestamp() });
+      assert.equal((await read(`reservations/${rid}`)).lockerId, undefined);
+      await act(key, "edit", { details: details(await row(key), { lockerOnly: false }) });
+      assert.equal((await row(key)).lockerOnly, false);
+      assert.equal((await read(`reservations/${rid}`)).status, "ready_to_return");
+    });
+    await t.test("missing or malformed pickup policies fail closed instead of granting new requests", async () => {
+      const key = await listing("invalid-legacy-policy");
+      await db.doc(`listings/${key}`).update({ lockerOnly: AF.FieldValue.delete() });
+      await assert.rejects(service(borrower, "reservation-service.ts").requestListingDates(key, "2026-12-20", "2026-12-21", "in_person"), /Reload the listing and confirm/);
+      assert.equal((await db.collection("reservations").where("listingId", "==", key).get()).size, 0);
+    });
+    await t.test("participant conversation queries survive deployment without exposing other conversations", async () => {
+      const cid = id("existing-conversation");
+      await db.doc(`conversations/${cid}`).set({ participantUids: [owner, borrower], ownerUid: owner, borrowerUid: borrower });
+      for (const uid of [owner, borrower]) {
+        const rows = await F.getDocs(F.query(F.collection(clients[uid], "conversations"), F.where("participantUids", "array-contains", uid)));
+        assert(rows.docs.some(doc => doc.id === cid));
+      }
+      await denied(F.getDocs(F.collection(clients[owner], "conversations")));
+      await denied(F.getDoc(F.doc(clients[stranger], "conversations", cid)));
+      await denied(F.getDocs(F.query(F.collection(clients[stranger], "conversations"), F.where("participantUids", "array-contains", owner))));
+    });
+    await t.test("deployed condition reports retain participant access, role restrictions, and immutability", async () => {
+      const key = await listing("existing-condition-reports");
+      const rid = await reservation(key, "approved");
+      const report = (stage, uid) => ({ reservationId: rid, listingId: key, stage, createdByUid: uid,
+        condition: "good", notes: "Condition recorded before the handoff.", photos: ["existing-photo"], createdAt: F.serverTimestamp() });
+      const ref = (uid, stage) => F.doc(clients[uid], "reservations", rid, "conditionLogs", stage);
+      await denied(F.setDoc(ref(borrower, "before_handoff"), report("before_handoff", borrower)));
+      await F.setDoc(ref(owner, "before_handoff"), report("before_handoff", owner));
+      assert((await F.getDoc(ref(borrower, "before_handoff"))).exists());
+      await denied(F.getDoc(ref(stranger, "before_handoff")));
+      await denied(F.updateDoc(ref(owner, "before_handoff"), { notes: "Overwritten" }));
+      await denied(F.deleteDoc(ref(owner, "before_handoff")));
+      await denied(F.setDoc(ref(owner, "invalid-stage"), report("invalid-stage", owner)));
+      await db.doc(`reservations/${rid}`).update({ status: "checked_out" });
+      await denied(F.setDoc(ref(owner, "before_return"), report("before_return", owner)));
+      await F.setDoc(ref(borrower, "before_return"), report("before_return", borrower));
+      assert((await F.getDoc(ref(owner, "before_return"))).exists());
+      await denied(F.getDoc(ref("anonymous", "before_return")));
+    });
+    await t.test("deployed condition-photo upload and read permissions remain available", async () => {
+      const location = `condition-logs/${owner}/${id("existing-report")}/before_handoff/photo.jpg`;
+      const photo = S.ref(stores[owner], location);
+      await S.uploadBytes(photo, new Uint8Array([1, 2, 3]), { contentType: "image/jpeg" });
+      assert.equal((await S.getBytes(S.ref(stores[borrower], location))).byteLength, 3);
+      await denied(S.updateMetadata(photo, { customMetadata: { changed: "true" } }));
+      await denied(S.uploadBytes(S.ref(stores[stranger], location.replace("photo.jpg", "other.jpg")), new Uint8Array([1]), { contentType: "image/jpeg" }));
+      await denied(S.uploadBytes(S.ref(stores[owner], location.replace("before_handoff", "invalid")), new Uint8Array([1]), { contentType: "image/jpeg" }));
+      await denied(S.getBytes(S.ref(stores.anonymous, location)));
+      await S.deleteObject(photo); // Preserve the existing deployed deletion policy for this unrelated image type.
+    });
     await t.test("7fa2114 rules still permit legacy requests and responses while denied snapshots remain non-blocking", async () => {
       const root = path.resolve(__dirname, "../..");
       const baseline = execFileSync("git", ["show", "7fa2114:firestore.rules"], { cwd: root, encoding: "utf8" });

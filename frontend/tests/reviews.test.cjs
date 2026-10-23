@@ -321,9 +321,10 @@ test("SharedShed review security and service integration", async t => {
         conversationId, listingId, participantUids: [owner, borrower], ownerUid: owner, borrowerUid: borrower,
         createdAt: F.serverTimestamp(), updatedAt: F.serverTimestamp(),
       });
-      // main denies conversation list queries. Do not import the unrelated
-      // permission expansion from the excluded scheduled-passcode commit.
-      await denied(F.getDocsFromServer(F.query(F.collection(clients[owner], "conversations"), F.where("participantUids", "array-contains", owner))));
+      // Preserve the participant-scoped query verified in the deployed rules.
+      const conversations = await F.getDocsFromServer(F.query(F.collection(clients[owner], "conversations"), F.where("participantUids", "array-contains", owner)));
+      assert(conversations.docs.some(doc => doc.id === conversationId));
+      await denied(F.getDocsFromServer(F.collection(clients[owner], "conversations")));
       assert.equal((await F.getDocFromServer(F.doc(clients[owner], "conversations", conversationId))).data().ownerUid, owner);
       await F.setDoc(F.doc(clients[owner], "conversations", conversationId, "messages", "message"), {
         conversationId, senderUid: owner, type: "text", text: "Thanks for sharing!", createdAt: F.serverTimestamp(), readBy: [owner],

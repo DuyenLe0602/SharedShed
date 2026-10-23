@@ -8,6 +8,17 @@ service firebase.storage {
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
     }
+    // Preserve the existing deployed condition-photo permissions.
+    match /condition-logs/{uid}/{reservationId}/{stage}/{fileName} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && stage in ['before_handoff', 'before_return']
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow update: if false;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
     match /listings/{uid}/{listingId}/{fileName} {
       allow read: if request.auth != null;
       // Published photos are immutable, including photos retained for history.
