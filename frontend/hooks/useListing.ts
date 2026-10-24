@@ -3,22 +3,21 @@ import type { Listing } from "@/types/listing";
 import { useEffect, useState } from "react";
 
 export function useListing(listingId?: string) {
-  const [listing, setListing] = useState<Listing | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState<{ id?: string; listing: Listing | null; loading: boolean; error: string | null }>({
+    listing: null, loading: true, error: null,
+  });
   useEffect(() => {
-    if (!listingId) {
-      setLoading(false);
-      return;
+    if (!listingId) return;
+    let active = true;
+    let stop = () => {};
+    try { stop = subscribeToListing(listingId, next => {
+      if (active) setState({ id: listingId, listing: next, error: null, loading: false });
+    }, () => {
+      if (active) setState({ id: listingId, listing: null, error: "Could not load this listing. Check your connection and access permissions, then retry.", loading: false });
+    }); } catch {
+      setState({ id: listingId, listing: null, error: "This listing reference could not be loaded. Reload your listings.", loading: false });
     }
-    return subscribeToListing(listingId, (next) => {
-      setListing(next);
-      setError(null);
-      setLoading(false);
-    }, (cause) => {
-      setError(cause.message || "Could not load this listing.");
-      setLoading(false);
-    });
+    return () => { active = false; stop(); };
   }, [listingId]);
-  return { listing, loading, error };
+  return listingId && state.id === listingId ? state : { listing: null, loading: !!listingId, error: null };
 }

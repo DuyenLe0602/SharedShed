@@ -1,16 +1,21 @@
+import ReservationReview from "@/components/reviews/ReservationReview";
+import ListingHistoryNotice from "@/components/reservations/ListingHistoryNotice";
+import ReviewSummary from "@/components/reviews/ReviewSummary";
 import { COLORS } from "@/constants/colors";
-import { useListing } from "@/hooks/useListing";
-import { getActivePasscodeForPurpose } from "@/services/passcode-service";
+import { useActivePasscode } from "@/hooks/useActivePasscode";
+import { useReservationListing } from "@/hooks/useReservationListing";
 import {
   confirmLenderDropoff,
   confirmLenderRetrieval,
   respondToReservation,
+  retrySmartLockerSetup,
   updateReservationStatus,
 } from "@/services/reservation-service";
 import type { Passcode } from "@/types/passcode";
 import type { Reservation } from "@/types/reservation";
+import { agreedDeposit, agreedRate } from "@/utils/reservation-pricing";
 import { Image } from "expo-image";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -28,9 +33,7 @@ type IncomingReservationCardProps = {
 export default function IncomingReservationCard({
   reservation,
 }: IncomingReservationCardProps) {
-  const { listing, loading, error } = useListing(
-    reservation.listingId,
-  );
+  const { listing, loading, notice } = useReservationListing(reservation);
 
   const [processing, setProcessing] = useState<
     "approved" | "declined" | null
@@ -44,101 +47,38 @@ export default function IncomingReservationCard({
   const [confirmingRetrieval, setConfirmingRetrieval] =
     useState(false);
 
-  const [lenderPasscode, setLenderPasscode] =
-    useState<Passcode | null>(null);
+  const [retryingSetup, setRetryingSetup] = useState(false);
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [setupConnection, setSetupConnection] = useState(0);
 
-  const [passcodeLoading, setPasscodeLoading] =
-    useState(false);
+  const lenderPurpose = reservation.pickupMethod === "smart_locker"
+    ? reservation.status === "approved"
+      ? "lender_dropoff"
+      : reservation.status === "ready_for_retrieval"
+        ? "lender_retrieval"
+        : null
+    : null;
+  const {
+    passcode: lenderPasscode,
+    loading: passcodeLoading,
+    error: passcodeError,
+  } = useActivePasscode(reservation.reservationId, lenderPurpose, setupConnection);
 
-  const [passcodeError, setPasscodeError] =
-    useState<string | null>(null);
+  const setupBusy = retryingSetup || processing === "approved";
+  const setupReady = Boolean(reservation.lockerId && lenderPasscode?.lockerId === reservation.lockerId);
 
-  /*
-   * Load the lender's passcode for the
-   * current Smart Locker stage.
-   *
-   * approved:
-   * lender_dropoff
-   *
-   * ready_for_retrieval:
-   * lender_retrieval
-   */
-  useEffect(() => {
-    let active = true;
-
-    async function loadLenderPasscode() {
-      const needsDropoffCode =
-        reservation.pickupMethod === "smart_locker" &&
-        reservation.status === "approved";
-
-      const needsRetrievalCode =
-        reservation.pickupMethod === "smart_locker" &&
-        reservation.status === "ready_for_retrieval";
-
-      if (
-        (!needsDropoffCode && !needsRetrievalCode) ||
-        !reservation.lockerId
-      ) {
-        if (active) {
-          setLenderPasscode(null);
-          setPasscodeError(null);
-          setPasscodeLoading(false);
-        }
-
-        return;
-      }
-
-      setPasscodeLoading(true);
-      setPasscodeError(null);
-
-      try {
-        const purpose =
-          reservation.status === "approved"
-            ? "lender_dropoff"
-            : "lender_retrieval";
-
-        const passcode =
-          await getActivePasscodeForPurpose(
-            reservation.reservationId,
-            purpose,
-          );
-
-        if (active) {
-          setLenderPasscode(passcode);
-        }
-      } catch (cause) {
-        console.error(
-          "Could not load lender passcode:",
-          cause,
-        );
-
-        if (active) {
-          setLenderPasscode(null);
-
-          setPasscodeError(
-            cause instanceof Error
-              ? cause.message
-              : "Could not load locker passcode.",
-          );
-        }
-      } finally {
-        if (active) {
-          setPasscodeLoading(false);
-        }
-      }
+  const handleRetrySetup = async () => {
+    setRetryingSetup(true);
+    setSetupError(null);
+    try {
+      await retrySmartLockerSetup(reservation.reservationId);
+      setSetupConnection(value => value + 1);
+    } catch (cause) {
+      setSetupError(cause instanceof Error ? cause.message : "Locker setup could not finish. Please retry later.");
+    } finally {
+      setRetryingSetup(false);
     }
-
-    void loadLenderPasscode();
-
-    return () => {
-      active = false;
-    };
-  }, [
-    reservation.reservationId,
-    reservation.pickupMethod,
-    reservation.status,
-    reservation.lockerId,
-  ]);
+  };
 
   const handleResponse = async (
     decision: "approved" | "declined",
@@ -148,6 +88,7 @@ export default function IncomingReservationCard({
 
     if (Platform.OS === "web") {
       setProcessing(decision);
+      setSetupError(null);
 
       try {
         await respondToReservation(
@@ -155,6 +96,7 @@ export default function IncomingReservationCard({
           decision,
         );
       } catch (cause) {
+        setSetupError(cause instanceof Error ? cause.message : "Could not update this request.");
         console.error(
           "Could not update request:",
           cause,
@@ -187,6 +129,7 @@ export default function IncomingReservationCard({
               : "default",
           onPress: async () => {
             setProcessing(decision);
+            setSetupError(null);
 
             try {
               await respondToReservation(
@@ -199,12 +142,15 @@ export default function IncomingReservationCard({
                   ? "Request approved"
                   : "Request declined",
                 decision === "approved"
-                  ? "The requested dates will remain unavailable."
+                  ? reservation.pickupMethod === "smart_locker"
+                    ? "Your reservation is approved and locker setup is complete. Use your drop-off code to place the item in the locker."
+                    : "The requested dates will remain unavailable."
                   : "The requested dates are available again.",
               );
             } catch (cause) {
+              setSetupError(cause instanceof Error ? cause.message : "Could not update this request.");
               Alert.alert(
-                "Could not update request",
+                "Reservation update needs attention",
                 cause instanceof Error
                   ? cause.message
                   : "Please try again.",
@@ -234,8 +180,6 @@ export default function IncomingReservationCard({
       await confirmLenderDropoff(
         reservation.reservationId,
       );
-
-      setLenderPasscode(null);
 
       if (Platform.OS !== "web") {
         Alert.alert(
@@ -315,8 +259,6 @@ export default function IncomingReservationCard({
         reservation.reservationId,
       );
 
-      setLenderPasscode(null);
-
       if (Platform.OS !== "web") {
         Alert.alert(
           "Item retrieved",
@@ -345,32 +287,6 @@ export default function IncomingReservationCard({
     }
   };
 
-  if (loading) {
-    return (
-      <View style={styles.card}>
-        <ActivityIndicator
-          color={COLORS.sharedBlue}
-          size="small"
-        />
-      </View>
-    );
-  }
-
-  if (!listing || error) {
-    return (
-      <View style={styles.card}>
-        <Text style={styles.error}>
-          {error ||
-            "This listing could not be loaded."}
-        </Text>
-
-        <Text style={styles.fallbackId}>
-          Listing ID: {reservation.listingId}
-        </Text>
-      </View>
-    );
-  }
-
   const showInitialDropoff =
     reservation.pickupMethod === "smart_locker" &&
     reservation.status === "approved";
@@ -382,17 +298,11 @@ export default function IncomingReservationCard({
   return (
     <View style={styles.card}>
       <View style={styles.topRow}>
-        <Image
-          source={{
-            uri: listing.imageUrls?.[0],
-          }}
-          style={styles.image}
-          contentFit="cover"
-        />
+        {listing?.imageUrls[0] ? <Image source={{ uri: listing.imageUrls[0] }} style={styles.image} contentFit="cover" /> : <View style={styles.image} />}
 
         <View style={styles.mainInfo}>
           <Text style={styles.title}>
-            {listing.title}
+            {listing?.title ?? (loading ? "Loading item details…" : "Item details unavailable")}
           </Text>
 
           <Text style={styles.ownerLabel}>
@@ -401,11 +311,17 @@ export default function IncomingReservationCard({
 
           <Text style={styles.status}>
             {formatStatus(reservation.status)}
+            {showInitialDropoff && (setupBusy ? " · Setting up locker access" : setupReady ? " · Locker ready for drop-off" : " · Locker setup incomplete")}
           </Text>
         </View>
       </View>
 
+      <ListingHistoryNotice notice={notice} fallbackStyle={styles.passcodeError} />
       <View style={styles.divider} />
+
+      <ReviewSummary uid={reservation.borrowerUid} label="Borrower" />
+
+      {setupError && !showInitialDropoff && <Text accessibilityRole="alert" style={styles.passcodeError}>{setupError}</Text>}
 
       <Text style={styles.label}>
         Requested dates
@@ -423,10 +339,7 @@ export default function IncomingReservationCard({
           </Text>
 
           <Text style={styles.value}>
-            $
-            {reservation.ratePerDaySnapshot.toFixed(
-              2,
-            )}
+            {agreedRate(reservation.ratePerDaySnapshot)}
           </Text>
         </View>
 
@@ -436,11 +349,7 @@ export default function IncomingReservationCard({
           </Text>
 
           <Text style={styles.value}>
-            {reservation.depositSnapshot === null
-              ? "No deposit"
-              : `$${reservation.depositSnapshot.toFixed(
-                  2,
-                )}`}
+            {agreedDeposit(reservation.depositSnapshot)}
           </Text>
         </View>
       </View>
@@ -470,22 +379,38 @@ export default function IncomingReservationCard({
             </Text>
 
             <PasscodeDisplay
-              passcode={lenderPasscode}
+              passcode={setupReady ? lenderPasscode : null}
               loading={passcodeLoading}
               error={passcodeError}
             />
+            {!setupReady && (
+              <>
+                <Text accessibilityRole="alert" style={styles.passcodeError}>
+                  {setupBusy ? "Setting up locker access…" : setupError ??
+                    "Approval is saved, but locker access is not ready. Retry setup to assign an available locker or recover your drop-off code."}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={setupBusy || passcodeLoading}
+                  style={[styles.confirmButton, (setupBusy || passcodeLoading) && styles.disabledButton]}
+                  onPress={() => void handleRetrySetup()}
+                >
+                  <Text style={styles.confirmButtonText}>{setupBusy ? "Setting up…" : "Retry locker setup"}</Text>
+                </Pressable>
+              </>
+            )}
           </View>
 
           <Pressable
             style={[
               styles.confirmButton,
               (confirmingDropoff ||
-                !lenderPasscode) &&
+                !setupReady || setupBusy) &&
                 styles.disabledButton,
             ]}
             disabled={
               confirmingDropoff ||
-              !lenderPasscode
+              !setupReady || setupBusy
             }
             onPress={() =>
               void handleConfirmDropoff()
@@ -695,6 +620,7 @@ export default function IncomingReservationCard({
           Reservation completed.
         </Text>
       )}
+      <ReservationReview reservation={reservation} role="lender" />
     </View>
   );
 }
@@ -731,7 +657,7 @@ function PasscodeDisplay({
   if (!passcode) {
     return (
       <Text style={styles.passcodeError}>
-        Passcode is being prepared.
+        No valid access code is available.
       </Text>
     );
   }
@@ -792,7 +718,7 @@ function formatLockerId(
   lockerId: string | null,
 ) {
   if (!lockerId) {
-    return "Assigning locker...";
+    return "Not assigned";
   }
 
   const match = lockerId.match(
