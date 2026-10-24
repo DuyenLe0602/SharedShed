@@ -24,7 +24,7 @@ export default function ListingPhotoPicker({ images, onChange, disabled }: { ima
       <Text style={styles.label}>Photos</Text>
       <Text style={styles.help}>Add a clear photo of the item. Up to 5 photos are supported.</Text>
       {images.length > 0 && <ScrollView horizontal contentContainerStyle={styles.previews} showsHorizontalScrollIndicator={false}>
-        {images.map((image, index) => <View key={`${image.uri}-${index}`}><Image source={{ uri: image.uri }} style={styles.preview} contentFit="cover" /><Pressable onPress={() => onChange(images.filter((_, position) => position !== index))} style={styles.remove} accessibilityLabel={`Remove photo ${index + 1}`}><Ionicons name="close" size={17} color={COLORS.white} /></Pressable></View>)}
+        {images.map((image, index) => <View key={`${image.uri}-${index}`}><Image source={{ uri: image.uri }} style={styles.preview} contentFit="cover" /><Pressable disabled={disabled} onPress={() => onChange(images.filter((_, position) => position !== index))} style={styles.remove} accessibilityLabel={`Remove photo ${index + 1}`}><Ionicons name="close" size={17} color={COLORS.white} /></Pressable></View>)}
       </ScrollView>}
       <View style={styles.actions}>
         <Pressable disabled={disabled || images.length >= 5} onPress={() => void takePhoto()} style={styles.action}><Ionicons name="camera-outline" size={21} color={COLORS.sharedBlue} /><Text style={styles.actionText}>Take Photo</Text></Pressable>

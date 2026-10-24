@@ -7,6 +7,7 @@ import {
 } from "@/constants/listings";
 import type {
   ListingDraft,
+  Listing,
   LocalListingImage,
 } from "@/types/listing";
 import { useState } from "react";
@@ -17,6 +18,7 @@ import {
   View,
 } from "react-native";
 import ListingPhotoPicker from "./ListingPhotoPicker";
+import AvailabilityCalendar from "./AvailabilityCalendar";
 
 const initialDraft: ListingDraft = {
   title: "",
@@ -31,18 +33,28 @@ const initialDraft: ListingDraft = {
 export default function ListingForm({
   publishing,
   onPublish,
+  initialListing,
 }: {
+  initialListing?: Listing;
   publishing: boolean;
   onPublish: (
     draft: ListingDraft,
     images: LocalListingImage[],
+    blockedDates?: { startDate: string; endDate: string }[],
   ) => Promise<void>;
 }) {
   const [draft, setDraft] =
-    useState(initialDraft);
+    useState<ListingDraft>(initialListing ? {
+      title: initialListing.title, description: initialListing.description,
+      category: initialListing.category, condition: initialListing.condition,
+      ratePerDay: String(initialListing.ratePerDay), deposit: initialListing.deposit === null ? "" : String(initialListing.deposit),
+      lockerOnly: initialListing.lockerOnly,
+    } : initialDraft);
 
   const [images, setImages] =
-    useState<LocalListingImage[]>([]);
+    useState<LocalListingImage[]>(initialListing?.imageUrls.map(uri => ({ uri, storageUrl: uri })) ?? []);
+  const [blockedDates, setBlockedDates] = useState(initialListing?.unavailableDateRanges?.filter(range => range.status === "blocked").map(({ startDate, endDate }) => ({ startDate, endDate })) ?? []);
+  const [selectedDates, setSelectedDates] = useState<{ startDate: string; endDate: string } | null>(null);
 
   const set = <
     K extends keyof ListingDraft,
@@ -50,7 +62,7 @@ export default function ListingForm({
     field: K,
     value: ListingDraft[K],
   ) =>
-    setDraft((current) => ({
+    !publishing && setDraft((current) => ({
       ...current,
       [field]: value,
     }));
@@ -285,13 +297,30 @@ export default function ListingForm({
         </View>
       )}
 
+      {initialListing && <View style={styles.form}>
+        <FieldLabel text="Unavailable dates" />
+        <Text style={styles.noticeText}>Existing requests and reservation dates stay reserved. Add or remove your own unavailable dates below.</Text>
+        <AvailabilityCalendar unavailableRanges={[
+          ...(initialListing.unavailableDateRanges ?? []).filter(range => range.status !== "blocked"),
+          ...blockedDates.map((range, index) => ({ ...range, reservationId: `block-${index}`, status: "blocked" as const })),
+        ]} value={selectedDates} onChange={value => { if (!publishing) setSelectedDates(value); }} />
+        <CustomButton title="Add unavailable dates" disabled={publishing || !selectedDates?.endDate || blockedDates.length >= 100}
+          onPress={() => { if (selectedDates?.endDate) { setBlockedDates(current => [...current, selectedDates]); setSelectedDates(null); } }} />
+        {blockedDates.map((range, index) => <Pressable key={`${range.startDate}-${range.endDate}-${index}`} disabled={publishing}
+          accessibilityLabel={`Remove unavailable dates ${range.startDate} through ${range.endDate}`}
+          onPress={() => setBlockedDates(current => current.filter((_, position) => position !== index))}>
+          <Text style={styles.noticeText}>{range.startDate} through {range.endDate} · Remove</Text>
+        </Pressable>)}
+        <Text style={styles.noticeText}>New details and prices apply to new requests. Existing transaction terms and photos are preserved.</Text>
+      </View>}
       <CustomButton
-        title="Publish Listing"
+        title={initialListing ? "Save Changes" : "Publish Listing"}
         loading={publishing}
         onPress={() =>
           void onPublish(
             draft,
             images,
+            blockedDates,
           )
         }
       />

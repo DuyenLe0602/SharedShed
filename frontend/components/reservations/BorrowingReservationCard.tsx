@@ -1,7 +1,9 @@
+import ListingHistoryNotice from "@/components/reservations/ListingHistoryNotice";
+import ReservationReview from "@/components/reviews/ReservationReview";
 import { COLORS } from "@/constants/colors";
+import { useActivePasscode } from "@/hooks/useActivePasscode";
 import { useConditionLog } from "@/hooks/useConditionLogs";
-import { useListing } from "@/hooks/useListing";
-import { getActivePasscodeForPurpose } from "@/services/passcode-service";
+import { useReservationListing } from "@/hooks/useReservationListing";
 import {
   confirmBorrowerPickup,
   confirmBorrowerReturn,
@@ -10,9 +12,10 @@ import {
 } from "@/services/reservation-service";
 import type { Passcode } from "@/types/passcode";
 import type { Reservation } from "@/types/reservation";
+import { agreedDeposit, agreedRate } from "@/utils/reservation-pricing";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -29,11 +32,22 @@ type BorrowingReservationCardProps = {
 export default function BorrowingReservationCard({
   reservation,
 }: BorrowingReservationCardProps) {
-  const { listing, loading, error } = useListing(reservation.listingId);
+  const { listing, loading, notice } = useReservationListing(reservation);
 
-  const [activePasscode, setActivePasscode] = useState<Passcode | null>(null);
+  const borrowerPurpose =
+    reservation.pickupMethod === "smart_locker"
+      ? reservation.status === "ready_for_pickup"
+        ? "borrower_pickup"
+        : reservation.status === "ready_to_return"
+          ? "borrower_return"
+          : null
+      : null;
 
-  const [loadingPasscode, setLoadingPasscode] = useState(false);
+  const {
+    passcode: activePasscode,
+    loading: loadingPasscode,
+    error: passcodeError,
+  } = useActivePasscode(reservation.reservationId, borrowerPurpose);
 
   const [confirmingPickup, setConfirmingPickup] = useState(false);
 
@@ -53,80 +67,6 @@ export default function BorrowingReservationCard({
   const hasBeforeReturnLog = beforeReturnLog.conditionLog !== null;
 
   /*
-   * Load the passcode needed for the
-   * borrower's current Smart Locker stage.
-   */
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadPasscode = async () => {
-      /*
-       * Borrower needs a pickup code when
-       * the lender has dropped off the item.
-       */
-      if (
-        reservation.status !== "ready_for_pickup" &&
-        reservation.status !== "ready_to_return"
-      ) {
-        setActivePasscode(null);
-        return;
-      }
-
-      setLoadingPasscode(true);
-
-      try {
-        const purpose =
-          reservation.status === "ready_for_pickup"
-            ? "borrower_pickup"
-            : "borrower_return";
-
-        const passcode = await getActivePasscodeForPurpose(
-          reservation.reservationId,
-          purpose,
-        );
-
-        if (!cancelled) {
-          setActivePasscode(passcode);
-        }
-      } catch (cause) {
-        if (!cancelled) {
-          setActivePasscode(null);
-
-          console.error("Could not load borrower passcode:", cause);
-        }
-      } finally {
-        if (!cancelled) {
-          setLoadingPasscode(false);
-        }
-      }
-    };
-
-    void loadPasscode();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [reservation.reservationId, reservation.status]);
-
-  if (loading) {
-    return (
-      <View style={styles.card}>
-        <ActivityIndicator color={COLORS.sharedBlue} size="small" />
-      </View>
-    );
-  }
-
-  if (!listing || error) {
-    return (
-      <View style={styles.card}>
-        <Text style={styles.error}>
-          {error || "This listing could not be loaded."}
-        </Text>
-      </View>
-    );
-  }
-
-  /*
    * Borrower confirms they removed the
    * item from the Smart Locker.
    */
@@ -135,8 +75,6 @@ export default function BorrowingReservationCard({
 
     try {
       await confirmBorrowerPickup(reservation.reservationId);
-
-      setActivePasscode(null);
     } catch (cause) {
       Alert.alert(
         "Could not confirm pickup",
@@ -189,8 +127,6 @@ export default function BorrowingReservationCard({
 
     try {
       await confirmBorrowerReturn(reservation.reservationId);
-
-      setActivePasscode(null);
     } catch (cause) {
       Alert.alert(
         "Could not confirm drop-off",
@@ -212,16 +148,21 @@ export default function BorrowingReservationCard({
   return (
     <View style={styles.card}>
       <View style={styles.topRow}>
-        <Image
-          source={{
-            uri: listing.imageUrls?.[0],
-          }}
-          style={styles.image}
-          contentFit="cover"
-        />
+        {listing?.imageUrls?.[0] ? (
+          <Image
+            source={{ uri: listing.imageUrls[0] }}
+            style={styles.image}
+            contentFit="cover"
+          />
+        ) : (
+          <View style={styles.image} />
+        )}
 
         <View style={styles.mainInfo}>
-          <Text style={styles.title}>{listing.title}</Text>
+          <Text style={styles.title}>
+            {listing?.title ??
+              (loading ? "Loading item details…" : "Item details unavailable")}
+          </Text>
 
           <Text style={styles.roleLabel}>Your borrowing request</Text>
 
@@ -238,6 +179,7 @@ export default function BorrowingReservationCard({
         </View>
       </View>
 
+      <ListingHistoryNotice notice={notice} fallbackStyle={styles.error} />
       <View style={styles.divider} />
 
       <Text style={styles.label}>Requested dates</Text>
@@ -248,6 +190,12 @@ export default function BorrowingReservationCard({
 
       <Text style={styles.statusMessage}>
         {getStatusMessage(reservation.status)}
+      </Text>
+
+      <Text style={styles.label}>Agreed daily rate / deposit</Text>
+      <Text style={styles.value}>
+        {agreedRate(reservation.ratePerDaySnapshot)} /{" "}
+        {agreedDeposit(reservation.depositSnapshot)}
       </Text>
 
       {showPickupLocker && (
@@ -280,7 +228,7 @@ export default function BorrowingReservationCard({
             </>
           ) : (
             <Text style={styles.passcodeUnavailable}>
-              Pickup passcode is not available.
+              {passcodeError ?? "Pickup passcode is being prepared."}
             </Text>
           )}
 
@@ -377,7 +325,7 @@ export default function BorrowingReservationCard({
             </>
           ) : (
             <Text style={styles.passcodeUnavailable}>
-              Return passcode is not available.
+              {passcodeError ?? "Return passcode is being prepared."}
             </Text>
           )}
 
@@ -397,6 +345,7 @@ export default function BorrowingReservationCard({
           </Pressable>
         </View>
       )}
+      <ReservationReview reservation={reservation} role="borrower" />
     </View>
   );
 }

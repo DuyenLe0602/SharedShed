@@ -869,6 +869,7 @@ export function subscribeToAvailableListings(
   onError: (
     error: Error,
   ) => void,
+  ownerUid?: string,
 ): Unsubscribe {
   const listingsQuery = query(
     collection(db, "listings"),
@@ -878,6 +879,7 @@ export function subscribeToAvailableListings(
       "==",
       "available",
     ),
+    ...(ownerUid ? [where("ownerUid", "==", ownerUid)] : []),
   );
 
   return onSnapshot(
@@ -888,9 +890,8 @@ export function subscribeToAvailableListings(
         snapshot.docs.map(
           (item) =>
             ({
-              listingId:
-                item.id,
               ...item.data(),
+              listingId: item.id,
             }) as Listing,
         );
 
@@ -936,9 +937,8 @@ export function subscribeToListing(
       onData(
         snapshot.exists()
           ? ({
-              listingId:
-                snapshot.id,
               ...snapshot.data(),
+              listingId: snapshot.id,
             } as Listing)
           : null,
       );
@@ -963,9 +963,8 @@ export async function getListing(
 
   return snapshot.exists()
     ? ({
-        listingId:
-          snapshot.id,
         ...snapshot.data(),
+        listingId: snapshot.id,
       } as Listing)
     : null;
 }

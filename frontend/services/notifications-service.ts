@@ -7,6 +7,7 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   type Unsubscribe,
 } from "firebase/firestore";
@@ -23,7 +24,7 @@ type CreateNotificationInput = {
   relatedUserId?: string;
 };
 
-export async function createNotification(input: CreateNotificationInput) {
+export async function createNotification(input: CreateNotificationInput, notificationId?: string) {
   const notificationsRef = collection(
     db,
     "users",
@@ -31,7 +32,7 @@ export async function createNotification(input: CreateNotificationInput) {
     "notifications",
   );
 
-  const docRef = await addDoc(notificationsRef, {
+  const data = {
     userId: input.userId,
     type: input.type,
     title: input.title,
@@ -43,7 +44,13 @@ export async function createNotification(input: CreateNotificationInput) {
     reservationId: input.reservationId ?? null,
     listingId: input.listingId ?? null,
     relatedUserId: input.relatedUserId ?? null,
-  });
+  };
+
+  if (notificationId) {
+    await setDoc(doc(notificationsRef, notificationId), data);
+    return notificationId;
+  }
+  const docRef = await addDoc(notificationsRef, data);
 
   return docRef.id;
 }
