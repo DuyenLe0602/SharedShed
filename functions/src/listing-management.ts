@@ -38,7 +38,11 @@ function ownPhoto(url: unknown, uid: string, listingId: string, bucket: string) 
 function validateEdit(input: unknown, listing: Data, listingId: string, bucket: string) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new HttpsError("invalid-argument", "Listing details are required.");
   const data = input as Data;
-  if (Object.keys(data).some(key => !EDITABLE.has(key)) || Object.keys(data).length !== EDITABLE.size
+  const lockerFit = data.lockerFit === undefined ? listing.lockerFit : data.lockerFit;
+  if ((lockerFit !== undefined && !["standard", "large", "oversized"].includes(lockerFit))
+      || (lockerFit === "oversized" && data.lockerOnly)
+      || Object.keys(data).some(key => key !== "lockerFit" && !EDITABLE.has(key))
+      || Object.keys(data).filter(key => key !== "lockerFit").length !== EDITABLE.size
       || typeof data.title !== "string" || data.title.trim().length < 3 || data.title.trim().length > 80
       || typeof data.description !== "string" || data.description.trim().length < 10 || data.description.trim().length > 1000
       || !CATEGORIES.has(data.category) || !["New", "Like New", "Good", "Fair", "Poor"].includes(data.condition)
@@ -53,7 +57,7 @@ function validateEdit(input: unknown, listing: Data, listingId: string, bucket: 
     throw new HttpsError("invalid-argument", "Check the listing details, photos, prices, and dates.");
   }
   const { blockedDates, ...details } = data;
-  return { details: { ...details, title: data.title.trim(), description: data.description.trim() }, blockedDates: blockedDates as DateRange[] };
+  return { details: { ...details, ...(lockerFit ? { lockerFit } : {}), title: data.title.trim(), description: data.description.trim() }, blockedDates: blockedDates as DateRange[] };
 }
 
 /** Owner mutations serialize with client reservations by reading and writing the listing. */

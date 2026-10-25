@@ -44,7 +44,8 @@ export default function NotificationsScreen() {
                 if (
                   item.type === "reservation_request" ||
                   item.type === "reservation_approved" ||
-                  item.type === "reservation_declined"
+                  item.type === "reservation_declined" ||
+                  ["borrower_pickup_ready", "borrower_pickup_renewed", "borrower_pickup_cancelled", "lender_retrieval_ready", "locker_access_expired"].includes(item.type)
                 ) {
                   router.push("/request");
                 } else if (item.type === "new_message") {

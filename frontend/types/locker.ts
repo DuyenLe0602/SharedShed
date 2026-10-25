@@ -7,6 +7,10 @@ export type LockerStatus =
 export type Locker = {
   lockerId: string;
   lockerNumber: number;
+  sizeClass?: "standard" | "large";
+  configurationVersion?: number;
+  dimensionsVerified?: boolean;
+  dimensionsInches?: { width: number; height: number; depth: number };
 
   status: LockerStatus;
 
