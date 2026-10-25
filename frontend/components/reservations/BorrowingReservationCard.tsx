@@ -1,3 +1,4 @@
+import LockerRecoveryActions from "./LockerRecoveryActions";
 import ReservationReview from "@/components/reviews/ReservationReview";
 import ListingHistoryNotice from "@/components/reservations/ListingHistoryNotice";
 import { COLORS } from "@/constants/colors";
@@ -32,6 +33,7 @@ export default function BorrowingReservationCard({
 }: BorrowingReservationCardProps) {
     const { listing, loading, notice } = useReservationListing(reservation);
 
+    const [recoveryConnection, setRecoveryConnection] = useState(0);
     const borrowerPurpose = reservation.pickupMethod === "smart_locker"
         ? reservation.status === "ready_for_pickup"
             ? "borrower_pickup"
@@ -43,7 +45,7 @@ export default function BorrowingReservationCard({
         passcode: activePasscode,
         loading: loadingPasscode,
         error: passcodeError,
-    } = useActivePasscode(reservation.reservationId, borrowerPurpose);
+    } = useActivePasscode(reservation.reservationId, borrowerPurpose, recoveryConnection);
 
     const [confirmingPickup, setConfirmingPickup] =
         useState(false);
@@ -150,6 +152,10 @@ export default function BorrowingReservationCard({
 
     return (
         <View style={styles.card}>
+            <LockerRecoveryActions reservation={reservation} role="borrower" missingCode={!loadingPasscode && !activePasscode}
+                onRecovered={() => setRecoveryConnection(value => value + 1)} />
+            {reservation.status === "cancelled" && reservation.cancellationReason === "borrower_pickup_expired"
+                && <Text style={styles.passcodeUnavailable}>The final pickup window was missed. Borrowing is cancelled; the lender will retrieve the item.</Text>}
             <View style={styles.topRow}>
                 {listing?.imageUrls[0] ? <Image
                     source={{ uri: listing.imageUrls[0] }}
@@ -246,7 +252,7 @@ export default function BorrowingReservationCard({
                         </>
                     ) : (
                         <Text style={styles.passcodeUnavailable}>
-                            {passcodeError ?? "Pickup passcode is being prepared."}
+                            {passcodeError ?? "Pickup access is unavailable or expired. Recover access to check the final pickup window."}
                         </Text>
                     )}
 
@@ -351,7 +357,7 @@ export default function BorrowingReservationCard({
                         </>
                     ) : (
                         <Text style={styles.passcodeUnavailable}>
-                            {passcodeError ?? "Return passcode is being prepared."}
+                            {passcodeError ?? "Return access is unavailable or expired. Recover access before confirming drop-off."}
                         </Text>
                     )}
 

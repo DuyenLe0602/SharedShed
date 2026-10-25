@@ -1,3 +1,4 @@
+import LockerRecoveryActions from "./LockerRecoveryActions";
 import ReservationReview from "@/components/reviews/ReservationReview";
 import ListingHistoryNotice from "@/components/reservations/ListingHistoryNotice";
 import ReviewSummary from "@/components/reviews/ReviewSummary";
@@ -54,7 +55,7 @@ export default function IncomingReservationCard({
   const lenderPurpose = reservation.pickupMethod === "smart_locker"
     ? reservation.status === "approved"
       ? "lender_dropoff"
-      : reservation.status === "ready_for_retrieval"
+      : (reservation.status === "ready_for_retrieval" || (reservation.status === "cancelled" && reservation.lockerRecoveryState === "lender_retrieval_required"))
         ? "lender_retrieval"
         : null
     : null;
@@ -293,7 +294,7 @@ export default function IncomingReservationCard({
 
   const showFinalRetrieval =
     reservation.pickupMethod === "smart_locker" &&
-    reservation.status === "ready_for_retrieval";
+    (reservation.status === "ready_for_retrieval" || (reservation.status === "cancelled" && reservation.lockerRecoveryState === "lender_retrieval_required"));
 
   return (
     <View style={styles.card}>
@@ -354,6 +355,8 @@ export default function IncomingReservationCard({
         </View>
       </View>
 
+      <LockerRecoveryActions reservation={reservation} role="lender" missingCode={!passcodeLoading && !lenderPasscode}
+        onRecovered={() => { setSetupError(null); setSetupConnection(value => value + 1); }} />
       {/* Initial lender Smart Locker drop-off */}
       {showInitialDropoff && (
         <>
@@ -465,8 +468,8 @@ export default function IncomingReservationCard({
             </Text>
 
             <Text style={styles.statusMessageInside}>
-              The borrower returned your item. Use
-              the code below to retrieve it.
+              {reservation.status === "cancelled" ? "The pickup window was missed. Borrowing is cancelled; retrieve your item using the code below."
+                : "The borrower returned your item. Use the code below to retrieve it."}
             </Text>
 
             <Text style={styles.label}>

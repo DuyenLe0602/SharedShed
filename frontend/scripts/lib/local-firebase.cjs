@@ -1,0 +1,48 @@
+/* global __dirname */
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { createRequire } = require('node:module');
+const config = require('../../lib/firebase-emulator-config.json');
+const root = path.resolve(__dirname, '../../..');
+const adminRequire = createRequire(path.join(root, 'functions/package.json'));
+function environmentHelpers() {
+  const ts = require('typescript');
+  const source = fs.readFileSync(path.join(root, 'frontend/lib/firebase-environment.ts'), 'utf8');
+  const exports = {};
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2021 } }).outputText;
+  new Function('exports', 'require', compiled)(exports, name => {
+    if (name !== './firebase-emulator-config.json') throw new Error(`Unexpected helper dependency: ${name}`);
+    return config;
+  });
+  return exports;
+}
+function prepareEmulators({ lan = false, ui = false } = {}) {
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'sharedshed-local-firebase-'));
+  const staged = path.join(temporary, 'functions'); fs.mkdirSync(staged);
+  const result = spawnSync(process.execPath, [path.join(root, 'functions/node_modules/typescript/bin/tsc'), '--project', path.join(root, 'functions/tsconfig.json'), '--outDir', path.join(staged, 'lib')], { cwd: root, stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error('Functions compilation failed; emulators were not started.');
+  fs.copyFileSync(path.join(root, 'functions/package.json'), path.join(staged, 'package.json'));
+  fs.symlinkSync(path.join(root, 'functions/node_modules'), path.join(staged, 'node_modules'), 'dir');
+  for (const name of ['firestore.rules', 'storage.rules']) fs.copyFileSync(path.join(root, name), path.join(temporary, name));
+  const host = lan ? '0.0.0.0' : '127.0.0.1';
+  const services = Object.fromEntries(['auth', 'firestore', 'storage', 'functions', 'hub'].map(name => [name, { host, port: config.ports[name] }]));
+  const json = { functions: { source: 'functions' }, firestore: { rules: 'firestore.rules' }, storage: { rules: 'storage.rules' },
+    emulators: { ...services, ui: { enabled: ui, host: '127.0.0.1', port: config.ports.ui }, eventarc: { host: '127.0.0.1', port: 9300 }, singleProjectMode: true } };
+  const configFile = path.join(temporary, 'firebase.json'); fs.writeFileSync(configFile, JSON.stringify(json, null, 2));
+  return { temporary, configFile };
+}
+function localAdminEnvironment() {
+  if (!config.projectId.startsWith('demo-')) throw new Error('Only a demo project is permitted.');
+  const required = { FIRESTORE_EMULATOR_HOST: `127.0.0.1:${config.ports.firestore}`, FIREBASE_AUTH_EMULATOR_HOST: `127.0.0.1:${config.ports.auth}`,
+    FIREBASE_STORAGE_EMULATOR_HOST: `127.0.0.1:${config.ports.storage}` };
+  for (const [name, value] of Object.entries(required)) {
+    if (process.env[name] && process.env[name] !== value) throw new Error(`Refusing unexpected ${name}; fixtures only target localhost.`);
+    process.env[name] = value;
+  }
+  process.env.STORAGE_EMULATOR_HOST = `http://${required.FIREBASE_STORAGE_EMULATOR_HOST}`;
+  return config;
+}
+module.exports = { config, root, adminRequire, prepareEmulators, environmentHelpers, localAdminEnvironment };

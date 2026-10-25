@@ -1,0 +1,5 @@
+{
+  "projectId": "demo-sharedshed-local",
+  "storageBucket": "demo-sharedshed-local.appspot.com",
+  "ports": { "auth": 9098, "firestore": 8187, "storage": 9299, "functions": 5003, "hub": 4400, "ui": 4000 }
+}

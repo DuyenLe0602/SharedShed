@@ -111,6 +111,60 @@ function observe(subscribe, predicate) {
 }
 test("Listing owner management and historical safety", async t => {
   try {
+    await t.test("fit edits persist and new Smart Locker requests preserve immutable fit snapshots", async () => {
+      const key = await listing("fit-snapshot");
+      await act(key, "edit", { details: details(await row(key), { lockerFit: "standard" }) });
+      const rid = await service(borrower, "reservation-service.ts").requestListingDates(key, "2026-12-20", "2026-12-21", "smart_locker");
+      const original = await read(`reservations/${rid}`);
+      assert.equal(original.lockerFitSnapshot, "standard");
+      assert.equal(original.listingSnapshot.lockerFit, "standard");
+      await act(key, "edit", { details: details(await row(key), { lockerFit: "large" }) });
+      assert.equal((await row(key)).lockerFit, "large");
+      assert.deepEqual(await read(`reservations/${rid}`), original);
+      // An older edit payload must preserve the already-saved fit choice.
+      await act(key, "edit", { details: details(await row(key)) });
+      assert.equal((await row(key)).lockerFit, "large");
+    });
+    await t.test("oversized and unknown listings cannot receive Smart Locker requests; in-person remains available", async () => {
+      const key = await listing("oversized-fit");
+      await assert.rejects(service(borrower, "reservation-service.ts").requestListingDates(key, "2026-12-20", "2026-12-21", "smart_locker"), /confirm.*locker size/);
+      await act(key, "edit", { details: details(await row(key), { lockerFit: "oversized", lockerOnly: false }) });
+      await assert.rejects(service(borrower, "reservation-service.ts").requestListingDates(key, "2026-12-20", "2026-12-21", "smart_locker"), /too large/);
+      const rid = await service(borrower, "reservation-service.ts").requestListingDates(key, "2026-12-20", "2026-12-21", "in_person");
+      assert.equal((await read(`reservations/${rid}`)).lockerFitSnapshot, undefined);
+      await assert.rejects(act(key, "edit", { details: details(await row(key), { lockerFit: "oversized" }) }), error => error.code === "invalid-argument");
+    });
+    await t.test("racing fit edits and requests save the fit observed by the reservation transaction", async () => {
+      const key = await listing("racing-fit");
+      await act(key, "edit", { details: details(await row(key), { lockerFit: "standard" }) });
+      const [rid] = await Promise.all([
+        service(borrower, "reservation-service.ts").requestListingDates(key, "2026-12-20", "2026-12-21", "smart_locker"),
+        act(key, "edit", { details: details(await row(key), { lockerFit: "large" }) }),
+      ]);
+      const reservation = await read(`reservations/${rid}`);
+      assert(["standard", "large"].includes(reservation.lockerFitSnapshot));
+      assert.equal(reservation.lockerFitSnapshot, reservation.listingSnapshot.lockerFit);
+      assert.equal((await row(key)).lockerFit, "large");
+    });
+    await t.test("security rules reject forged fit snapshots and client-created locker notifications", async () => {
+      const key = await listing("forged-fit");
+      await act(key, "edit", { details: details(await row(key), { lockerFit: "standard" }) });
+      const rid = id(`forged-${randomUUID()}`);
+      await denied(F.runTransaction(clients[borrower], async tx => {
+        const listingRef = F.doc(clients[borrower], "listings", key);
+        const current = (await tx.get(listingRef)).data();
+        const range = { reservationId: rid, startDate: "2026-12-20", endDate: "2026-12-21", status: "pending" };
+        tx.set(F.doc(clients[borrower], "reservations", rid), { reservationId: rid, listingId: key, ownerUid: owner, borrowerUid: borrower,
+          startDate: range.startDate, endDate: range.endDate, status: "pending", pickupMethod: "smart_locker", lockerId: null,
+          lockerFitSnapshot: "large", ratePerDaySnapshot: current.ratePerDay, depositSnapshot: current.deposit,
+          paymentStatus: "not_required", createdAt: F.serverTimestamp(), updatedAt: F.serverTimestamp() });
+        tx.update(listingRef, { unavailableDateRanges: [range], updatedAt: F.serverTimestamp() });
+      }));
+      await denied(F.setDoc(F.doc(clients[borrower], "users", owner, "notifications", id("forged-locker-notice")), {
+        userId: owner, type: "lender_retrieval_ready", title: "Invalid", body: "Invalid", read: false,
+        createdAt: F.serverTimestamp(), relatedUserId: borrower, reservationId: rid, listingId: key,
+      }));
+    });
     for (const action of ["inspect", "edit", "pause", "make_available", "delete"]) {
       await t.test(`only owners can ${action}`, async () => {
         const key = await listing(`unauthorized-${action}`), before = await row(key);
