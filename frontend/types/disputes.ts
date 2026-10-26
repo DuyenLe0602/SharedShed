@@ -38,7 +38,7 @@ export interface Dispute {
 
   // Original condition logs are retrieved
   // using the reservationId.
-  evidenceUrls: string[];
+  evidencePaths: string[];
 
   // Response from the other participant.
   response: string | null;

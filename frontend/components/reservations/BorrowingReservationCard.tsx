@@ -3,6 +3,7 @@ import ReservationReview from "@/components/reviews/ReservationReview";
 import { COLORS } from "@/constants/colors";
 import { useActivePasscode } from "@/hooks/useActivePasscode";
 import { useConditionLog } from "@/hooks/useConditionLogs";
+import { useReservationDispute } from "@/hooks/useReservationDispute";
 import { useReservationListing } from "@/hooks/useReservationListing";
 import {
   confirmBorrowerPickup,
@@ -54,6 +55,12 @@ export default function BorrowingReservationCard({
   const [returning, setReturning] = useState(false);
 
   const [confirmingReturn, setConfirmingReturn] = useState(false);
+
+  const {
+    hasDispute,
+    loading: disputeLoading,
+    error: disputeError,
+  } = useReservationDispute(reservation.reservationId);
 
   /*
    * Condition log created by the borrower
@@ -347,24 +354,44 @@ export default function BorrowingReservationCard({
       )}
 
       {/* Borrower dispute option */}
-      {[
-        "checked_out",
-        "ready_to_return",
-        "ready_for_retrieval",
-        "completed",
-      ].includes(reservation.status) && (
+      {(hasDispute ||
+        reservation.status === "checked_out" ||
+        reservation.status === "ready_to_return" ||
+        reservation.status === "ready_for_retrieval" ||
+        reservation.status === "completed") && (
         <Pressable
-          style={styles.conditionLogButton}
+          style={[
+            styles.conditionLogButton,
+            (disputeLoading || !!disputeError) && styles.disabledButton,
+          ]}
+          disabled={disputeLoading || !!disputeError}
           onPress={() => {
-            router.push({
-              pathname: "/disputes/create",
-              params: {
-                reservationId: reservation.reservationId,
-              },
-            });
+            if (hasDispute) {
+              router.push({
+                pathname: "/disputes/[reservationId]",
+                params: {
+                  reservationId: reservation.reservationId,
+                },
+              });
+            } else {
+              router.push({
+                pathname: "/disputes/create",
+                params: {
+                  reservationId: reservation.reservationId,
+                },
+              });
+            }
           }}
         >
-          <Text style={styles.conditionLogButtonText}>Report an Issue</Text>
+          <Text style={styles.conditionLogButtonText}>
+            {disputeLoading
+              ? "Checking Dispute..."
+              : disputeError
+                ? "Dispute Unavailable"
+                : hasDispute
+                  ? "View Dispute"
+                  : "Report an Issue"}
+          </Text>
         </Pressable>
       )}
 

@@ -2,11 +2,13 @@ import { COLORS } from "@/constants/colors";
 import { getConditionLog } from "@/services/condition-logs-service";
 import { createDispute } from "@/services/dispute-service";
 import type { DisputeReason } from "@/types/disputes";
+import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -15,6 +17,13 @@ import {
   TextInput,
   View,
 } from "react-native";
+
+type LocalDisputePhoto = {
+  uri: string;
+  capturedAt: Date;
+};
+
+const MAX_PHOTOS = 5;
 
 const disputeReasons: {
   value: DisputeReason;
@@ -34,16 +43,16 @@ export default function CreateDisputeScreen() {
   }>();
 
   const [reason, setReason] = useState<DisputeReason>("item_damaged");
-
   const [description, setDescription] = useState("");
 
+  const [photos, setPhotos] = useState<LocalDisputePhoto[]>([]);
+
   const [submitting, setSubmitting] = useState(false);
+  const [openingCamera, setOpeningCamera] = useState(false);
   const [loadingEvidence, setLoadingEvidence] = useState(true);
 
   const [initialLogAvailable, setInitialLogAvailable] = useState(false);
-
   const [returnLogAvailable, setReturnLogAvailable] = useState(false);
-
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
 
   // Look up existing condition logs.
@@ -99,8 +108,95 @@ export default function CreateDisputeScreen() {
     }
   };
 
-  const handleSubmit = async () => {
+  const handleTakePhoto = async () => {
+    if (submitting || openingCamera) return;
+
+    if (photos.length >= MAX_PHOTOS) {
+      showMessage(
+        "Photo limit reached",
+        "You can attach a maximum of 5 photos.",
+      );
+      return;
+    }
+
+    if (Platform.OS === "web") {
+      showMessage(
+        "Camera unavailable",
+        "Please use the mobile app to capture evidence photos.",
+      );
+      return;
+    }
+
+    setOpeningCamera(true);
+
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+
+      if (!permission.granted) {
+        showMessage(
+          "Camera permission required",
+          "Please allow camera access to take evidence photos.",
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ["images"],
+        allowsEditing: false,
+        quality: 0.7,
+      });
+
+      if (result.canceled || result.assets.length === 0) {
+        return;
+      }
+
+      const asset = result.assets[0];
+
+      // The current upload service stores JPEG files.
+      // Do not label a non-JPEG image as image/jpeg.
+      if (asset.mimeType && asset.mimeType !== "image/jpeg") {
+        showMessage(
+          "Unsupported photo format",
+          "Please capture a JPEG photo. Other formats are not supported yet.",
+        );
+        return;
+      }
+
+      setPhotos((current) => {
+        if (current.length >= MAX_PHOTOS) {
+          return current;
+        }
+
+        return [
+          ...current,
+          {
+            uri: asset.uri,
+            capturedAt: new Date(),
+          },
+        ];
+      });
+    } catch (error) {
+      console.error("Could not take evidence photo:", error);
+
+      showMessage(
+        "Camera error",
+        error instanceof Error ? error.message : "Could not capture the photo.",
+      );
+    } finally {
+      setOpeningCamera(false);
+    }
+  };
+
+  const handleRemovePhoto = (index: number) => {
     if (submitting) return;
+
+    setPhotos((current) =>
+      current.filter((_, photoIndex) => photoIndex !== index),
+    );
+  };
+
+  const handleSubmit = async () => {
+    if (submitting || openingCamera) return;
 
     if (!reservationId) {
       showMessage(
@@ -125,23 +221,13 @@ export default function CreateDisputeScreen() {
         reservationId,
         reason,
         description: description.trim(),
+        photos,
       });
 
-      if (Platform.OS === "web") {
-        window.alert("Your dispute has been submitted successfully.");
-        router.back();
-      } else {
-        Alert.alert(
-          "Dispute Submitted",
-          "Your dispute has been submitted successfully.",
-          [
-            {
-              text: "OK",
-              onPress: () => router.back(),
-            },
-          ],
-        );
-      }
+      router.replace({
+        pathname: "/disputes/[reservationId]",
+        params: { reservationId },
+      });
     } catch (error) {
       console.error("Could not submit dispute:", error);
 
@@ -153,6 +239,8 @@ export default function CreateDisputeScreen() {
       setSubmitting(false);
     }
   };
+
+  const busy = submitting || openingCamera;
 
   return (
     <ScrollView
@@ -173,6 +261,7 @@ export default function CreateDisputeScreen() {
         {disputeReasons.map((option) => (
           <Pressable
             key={option.value}
+            disabled={busy}
             style={[
               styles.reasonButton,
               reason === option.value && styles.reasonButtonSelected,
@@ -196,6 +285,7 @@ export default function CreateDisputeScreen() {
       <TextInput
         value={description}
         onChangeText={setDescription}
+        editable={!busy}
         placeholder="Explain what happened and why you are opening this dispute..."
         placeholderTextColor={COLORS.subtitle}
         multiline
@@ -248,13 +338,63 @@ export default function CreateDisputeScreen() {
 
       <View style={styles.evidenceSection}>
         <Text style={styles.infoText}>
-          Optional photo attachments will be added in the next step.
+          Take optional photos to support your dispute. You can attach up to
+          five photos.
+        </Text>
+
+        <Text style={styles.photoCount}>
+          {photos.length}/{MAX_PHOTOS} photos
+        </Text>
+
+        {photos.length > 0 && (
+          <View style={styles.photoGrid}>
+            {photos.map((photo, index) => (
+              <View key={`${photo.uri}-${index}`} style={styles.photoItem}>
+                <Image
+                  source={{ uri: photo.uri }}
+                  style={styles.photoPreview}
+                  resizeMode="cover"
+                />
+
+                <Pressable
+                  style={styles.removePhotoButton}
+                  disabled={busy}
+                  onPress={() => handleRemovePhoto(index)}
+                >
+                  <Text style={styles.removePhotoText}>Remove</Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {photos.length < MAX_PHOTOS && (
+          <Pressable
+            style={[styles.cameraButton, busy && styles.disabledButton]}
+            disabled={busy}
+            onPress={() => void handleTakePhoto()}
+          >
+            <Text style={styles.cameraButtonText}>
+              {openingCamera ? "Opening Camera..." : "+ Take Photo"}
+            </Text>
+          </Pressable>
+        )}
+
+        {photos.length >= MAX_PHOTOS && (
+          <Text style={styles.infoText}>
+            Maximum number of evidence photos reached.
+          </Text>
+        )}
+
+        <Text style={styles.evidenceNote}>
+          Photos are optional. Submitted evidence cannot be edited through this
+          form afterward.
         </Text>
       </View>
 
       <Pressable
-        style={[styles.submitButton, submitting && styles.disabledButton]}
-        disabled={submitting}
+        style={[styles.submitButton, busy && styles.disabledButton]}
+        disabled={busy}
         onPress={() => void handleSubmit()}
       >
         <Text style={styles.submitButtonText}>
@@ -264,7 +404,7 @@ export default function CreateDisputeScreen() {
 
       <Pressable
         style={styles.cancelButton}
-        disabled={submitting}
+        disabled={busy}
         onPress={() => router.back()}
       >
         <Text style={styles.cancelButtonText}>Cancel</Text>
@@ -386,6 +526,61 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: COLORS.divider,
     marginVertical: 8,
+  },
+
+  photoCount: {
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: "700",
+    marginTop: 8,
+  },
+
+  photoGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+    marginTop: 10,
+  },
+
+  photoItem: {
+    width: "47%",
+    gap: 6,
+  },
+
+  photoPreview: {
+    width: "100%",
+    aspectRatio: 1,
+    borderRadius: 10,
+    backgroundColor: COLORS.background,
+  },
+
+  removePhotoButton: {
+    paddingVertical: 9,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: COLORS.divider,
+    borderRadius: 8,
+  },
+
+  removePhotoText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+
+  cameraButton: {
+    borderWidth: 1,
+    borderColor: COLORS.sharedBlue,
+    borderRadius: 10,
+    paddingVertical: 13,
+    alignItems: "center",
+    marginTop: 10,
+  },
+
+  cameraButtonText: {
+    color: COLORS.sharedBlue,
+    fontSize: 14,
+    fontWeight: "800",
   },
 
   submitButton: {
