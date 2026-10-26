@@ -51,3 +51,9 @@ export const completeLenderDropoff = onCall(async request => {
     status: "ready_for_pickup", borrowerPasscodeCreated: true,
   };
 });
+
+// Stripe sandbox uses a hosted payment page; there are no native Stripe UI dependencies.
+export {
+  createStripeCheckout, stripePaymentWebhook, stripeCheckoutReturn,
+  reportDepositIssue, adminResolveDeposit, refundOnCompletedReservation,
+} from "./stripe-payments";

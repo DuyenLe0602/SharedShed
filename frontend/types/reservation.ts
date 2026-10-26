@@ -42,6 +42,13 @@ export type Reservation = {
     | "paid"
     | "refunded";
 
+  // Set only by trusted Cloud Functions; Stripe Sandbox never transfers to an owner.
+  depositStatus?: "pending" | "held" | "disputed" | "refunding" | "refunded" | "retained" | "not_required";
+  rentalAmountCents?: number;
+  depositAmountCents?: number;
+  ownerEarningsCents?: number;
+  depositDisputeReason?: string;
+
   createdAt: Timestamp;
   updatedAt: Timestamp;
 };

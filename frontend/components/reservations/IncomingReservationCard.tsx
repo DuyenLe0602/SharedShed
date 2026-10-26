@@ -14,6 +14,7 @@ import {
 import type { Passcode } from "@/types/passcode";
 import type { Reservation } from "@/types/reservation";
 import { agreedDeposit, agreedRate } from "@/utils/reservation-pricing";
+import { describeDeposit, reportReservationDamage } from "@/services/stripe-service";
 import { Image } from "expo-image";
 import { useState } from "react";
 import {
@@ -40,6 +41,7 @@ export default function IncomingReservationCard({
   >(null);
 
   const [lendingOut, setLendingOut] = useState(false);
+  const [reportingDamage, setReportingDamage] = useState(false);
 
   const [confirmingDropoff, setConfirmingDropoff] =
     useState(false);
@@ -332,6 +334,8 @@ export default function IncomingReservationCard({
         {reservation.endDate}
       </Text>
 
+      <Text style={styles.label}>Payment: {reservation.paymentStatus === "paid" ? "Paid in Stripe Sandbox" : "Awaiting borrower payment"}</Text>
+      {describeDeposit(reservation.depositStatus) && <Text style={styles.value}>{describeDeposit(reservation.depositStatus)}</Text>}
       <View style={styles.priceRow}>
         <View>
           <Text style={styles.label}>
@@ -579,7 +583,7 @@ export default function IncomingReservationCard({
           "in_person" && (
           <Pressable
             style={styles.lendOutButton}
-            disabled={lendingOut}
+            disabled={lendingOut || reservation.paymentStatus !== "paid"}
             onPress={() =>
               void handleLendOut()
             }
@@ -596,6 +600,9 @@ export default function IncomingReservationCard({
             )}
           </Pressable>
         )}
+      {reservation.status === "approved" && reservation.pickupMethod === "in_person" && reservation.paymentStatus !== "paid" && (
+        <Text style={styles.statusMessage}>The borrower must pay before you can lend out this item.</Text>
+      )}
 
       {/* Keep existing in-person return flow */}
       {reservation.pickupMethod === "in_person" &&
@@ -614,6 +621,31 @@ export default function IncomingReservationCard({
             </Text>
           </Pressable>
         )}
+
+      {reservation.paymentStatus === "paid" && reservation.depositStatus === "held" &&
+        (["ready_to_return", "ready_for_retrieval"].includes(reservation.status) ||
+          (reservation.status === "checked_out" && reservation.endDate < new Date().toISOString().slice(0, 10))) && (
+        <Pressable style={[styles.confirmButton, reportingDamage && styles.disabledButton]} disabled={reportingDamage}
+          onPress={() => {
+            const submitReason = async (reason?: string | null) => {
+              if (!reason?.trim()) return;
+              setReportingDamage(true);
+              try { await reportReservationDamage(reservation.reservationId, reason.trim()); }
+              catch (cause) {
+                const message = cause instanceof Error ? cause.message : "Try again.";
+                if (Platform.OS === "web") window.alert(message);
+                else Alert.alert("Could not report issue", message);
+              } finally { setReportingDamage(false); }
+            };
+            if (Platform.OS === "web") {
+              void submitReason(window.prompt("Describe damage or a missing item (at least 8 characters):"));
+            } else {
+              Alert.prompt("Report deposit issue", "Describe damage or a missing item before finalizing return.", reason => void submitReason(reason));
+            }
+          }}>
+          <Text style={styles.confirmButtonText}>{reportingDamage ? "Reporting…" : "Report damage / missing item"}</Text>
+        </Pressable>
+      )}
 
       {reservation.status === "completed" && (
         <Text style={styles.completedMessage}>

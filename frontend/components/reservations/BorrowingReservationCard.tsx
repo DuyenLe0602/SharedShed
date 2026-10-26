@@ -12,6 +12,7 @@ import {
 import type { Passcode } from "@/types/passcode";
 import type { Reservation } from "@/types/reservation";
 import { agreedDeposit, agreedRate } from "@/utils/reservation-pricing";
+import { payForReservation, describeDeposit } from "@/services/stripe-service";
 import { Image } from "expo-image";
 import { useState } from "react";
 import {
@@ -32,7 +33,7 @@ export default function BorrowingReservationCard({
 }: BorrowingReservationCardProps) {
     const { listing, loading, notice } = useReservationListing(reservation);
 
-    const borrowerPurpose = reservation.pickupMethod === "smart_locker"
+    const borrowerPurpose = reservation.pickupMethod === "smart_locker" && reservation.paymentStatus === "paid"
         ? reservation.status === "ready_for_pickup"
             ? "borrower_pickup"
             : reservation.status === "ready_to_return"
@@ -47,6 +48,8 @@ export default function BorrowingReservationCard({
 
     const [confirmingPickup, setConfirmingPickup] =
         useState(false);
+
+    const [paying, setPaying] = useState(false);
 
     const [returning, setReturning] =
         useState(false);
@@ -203,6 +206,31 @@ export default function BorrowingReservationCard({
             <Text style={styles.label}>Agreed daily rate / deposit</Text>
             <Text style={styles.value}>{agreedRate(reservation.ratePerDaySnapshot)} / {agreedDeposit(reservation.depositSnapshot)}</Text>
 
+            {(["approved", "ready_for_pickup"].includes(reservation.status)) && (
+                <View style={styles.lockerSection}>
+                    {reservation.paymentStatus === "paid" ? (
+                        <Text style={styles.value}>Rental fee and deposit paid (Stripe Sandbox)</Text>
+                    ) : (
+                        <Pressable style={[styles.actionButton, paying && styles.disabledButton]} disabled={paying}
+                            onPress={() => void (async () => {
+                                setPaying(true);
+                                try { await payForReservation(reservation.reservationId); }
+                                catch (cause) { Alert.alert("Payment unavailable", cause instanceof Error ? cause.message : "Try again."); }
+                                finally { setPaying(false); }
+                            })()}>
+                            <Text style={styles.actionButtonText}>{paying ? "Opening Stripe…" : "Pay rental + deposit (test card)"}</Text>
+                        </Pressable>
+                    )}
+                    {describeDeposit(reservation.depositStatus) && (
+                        <Text style={styles.value}>{describeDeposit(reservation.depositStatus)}</Text>
+                    )}
+                </View>
+            )}
+
+            {reservation.status === "completed" && describeDeposit(reservation.depositStatus) && (
+                <Text style={styles.value}>{describeDeposit(reservation.depositStatus)}</Text>
+            )}
+
             {showPickupLocker && (
                 <View style={styles.lockerSection}>
                     <View style={styles.divider} />
@@ -253,12 +281,12 @@ export default function BorrowingReservationCard({
                     <Pressable
                         style={[
                             styles.actionButton,
-                            (!activePasscode ||
+                            (reservation.paymentStatus !== "paid" || !activePasscode ||
                                 confirmingPickup) &&
                                 styles.disabledButton,
                         ]}
                         disabled={
-                            !activePasscode ||
+                            reservation.paymentStatus !== "paid" || !activePasscode ||
                             confirmingPickup
                         }
                         onPress={() =>

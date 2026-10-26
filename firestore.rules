@@ -830,6 +830,8 @@ service cloud.firestore {
                 resource.data.status ==
                   'approved'
 
+                && resource.data.paymentStatus == 'paid'
+
                 && request.resource.data.status ==
                   'checked_out'
               )
@@ -950,7 +952,10 @@ service cloud.firestore {
       allow read: if request.auth != null
         && isReservationParticipant(
           resource.data.reservationId
-        );
+        )
+        // A borrower must not receive pickup access before Stripe confirms payment.
+        && (resource.data.purpose != 'borrower_pickup'
+          || get(/databases/$(database)/documents/reservations/$(resource.data.reservationId)).data.paymentStatus == 'paid');
 
       // Passcodes are generated and changed only by
       // trusted backend code using Firebase Admin SDK.
