@@ -503,6 +503,27 @@ export default function IncomingReservationCard({
       {reservation.status === "completed" && (
         <Text style={styles.completedMessage}>Reservation completed.</Text>
       )}
+
+      {/* Lender dispute option */}
+      {((reservation.status === "ready_to_return" &&
+        reservation.pickupMethod === "in_person") ||
+        reservation.status === "ready_for_retrieval" ||
+        reservation.status === "completed") && (
+        <Pressable
+          style={styles.conditionLogButton}
+          onPress={() => {
+            router.push({
+              pathname: "/disputes/create",
+              params: {
+                reservationId: reservation.reservationId,
+              },
+            });
+          }}
+        >
+          <Text style={styles.conditionLogButtonText}>Report an Issue</Text>
+        </Pressable>
+      )}
+
       <ReservationReview reservation={reservation} role="lender" />
     </View>
   );

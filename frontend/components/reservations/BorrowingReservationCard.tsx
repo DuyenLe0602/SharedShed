@@ -345,6 +345,29 @@ export default function BorrowingReservationCard({
           </Pressable>
         </View>
       )}
+
+      {/* Borrower dispute option */}
+      {[
+        "checked_out",
+        "ready_to_return",
+        "ready_for_retrieval",
+        "completed",
+      ].includes(reservation.status) && (
+        <Pressable
+          style={styles.conditionLogButton}
+          onPress={() => {
+            router.push({
+              pathname: "/disputes/create",
+              params: {
+                reservationId: reservation.reservationId,
+              },
+            });
+          }}
+        >
+          <Text style={styles.conditionLogButtonText}>Report an Issue</Text>
+        </Pressable>
+      )}
+
       <ReservationReview reservation={reservation} role="borrower" />
     </View>
   );
