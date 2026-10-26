@@ -169,7 +169,7 @@ export const stripePaymentWebhook = onRequest({ secrets: [webhookSecret] }, asyn
       const snap = await tx.get(ref);
       const data = snap.data();
       if (!data || data.stripeCheckoutSessionId !== session.id || data.paymentStatus === "paid") return;
-      if (data.paymentStatus !== "pending" || !["approved", "ready_for_pickup"].includes(data.status)) return;
+      if (data.paymentStatus !== "pending") return;
       const { rentalCents, depositCents, totalCents } = calculateCharge(data);
       if (data.rentalAmountCents !== rentalCents || data.depositAmountCents !== depositCents
         || session.amount_total !== totalCents || session.currency !== "usd") {
@@ -180,6 +180,7 @@ export const stripePaymentWebhook = onRequest({ secrets: [webhookSecret] }, asyn
         paymentStatus: "paid", depositStatus: depositCents > 0 ? "held" : "not_required",
         stripePaymentIntentId: session.payment_intent, ownerEarningsCents: rentalCents,
         paidAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+        paymentReviewRequired: ["cancelled", "declined"].includes(data.status),
       });
     });
     res.status(200).send("OK");

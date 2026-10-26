@@ -41,7 +41,11 @@ function validateEdit(input, listing, listingId, bucket) {
     if (!input || typeof input !== "object" || Array.isArray(input))
         throw new https_1.HttpsError("invalid-argument", "Listing details are required.");
     const data = input;
-    if (Object.keys(data).some(key => !EDITABLE.has(key)) || Object.keys(data).length !== EDITABLE.size
+    const lockerFit = data.lockerFit === undefined ? listing.lockerFit : data.lockerFit;
+    if ((lockerFit !== undefined && !["standard", "large", "oversized"].includes(lockerFit))
+        || (lockerFit === "oversized" && data.lockerOnly)
+        || Object.keys(data).some(key => key !== "lockerFit" && !EDITABLE.has(key))
+        || Object.keys(data).filter(key => key !== "lockerFit").length !== EDITABLE.size
         || typeof data.title !== "string" || data.title.trim().length < 3 || data.title.trim().length > 80
         || typeof data.description !== "string" || data.description.trim().length < 10 || data.description.trim().length > 1000
         || !CATEGORIES.has(data.category) || !["New", "Like New", "Good", "Fair", "Poor"].includes(data.condition)
@@ -56,7 +60,7 @@ function validateEdit(input, listing, listingId, bucket) {
         throw new https_1.HttpsError("invalid-argument", "Check the listing details, photos, prices, and dates.");
     }
     const { blockedDates, ...details } = data;
-    return { details: { ...details, title: data.title.trim(), description: data.description.trim() }, blockedDates: blockedDates };
+    return { details: { ...details, ...(lockerFit ? { lockerFit } : {}), title: data.title.trim(), description: data.description.trim() }, blockedDates: blockedDates };
 }
 /** Owner mutations serialize with client reservations by reading and writing the listing. */
 async function manageOwnerListing(db, uid, input, bucket) {
