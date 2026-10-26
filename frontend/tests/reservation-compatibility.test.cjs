@@ -152,12 +152,32 @@ function renderCard(component, state, booking) {
     if (name === "@/services/reservation-service") return {};
     if (name === "@/utils/reservation-pricing") return pricing;
     if (name === "@/components/reservations/ListingHistoryNotice") return load("components/reservations/ListingHistoryNotice.tsx", resolve);
+    if (name === "./LockerRecoveryActions") return load("components/reservations/LockerRecoveryActions.tsx", resolve);
     if (name.startsWith("@/components/reviews/")) return { __esModule: true, default: () => null };
     throw new Error(name);
   };
   const Card = load(`components/reservations/${component}.tsx`, resolve).default;
   return renderToStaticMarkup(React.createElement(Card, { reservation: booking }));
 }
+
+test('cancelled borrowing retains lender retrieval controls only while a physical obligation remains', () => {
+  const state = { listing: null, loading: false, notice: null };
+  const reservation = { reservationId: 'cancelled-pickup', listingId: 'item', status: 'cancelled', pickupMethod: 'smart_locker',
+    lockerId: 'locker_2', lockerRecoveryState: 'lender_retrieval_required', startDate: '2026-12-01', endDate: '2026-12-02', ratePerDaySnapshot: 10, depositSnapshot: 20 };
+  const unresolved = renderCard('IncomingReservationCard', state, reservation);
+  assert.match(unresolved, /Item Ready for Retrieval/); assert.match(unresolved, /Recover locker access/);
+  const resolved = renderCard('IncomingReservationCard', state, { ...reservation, lockerRecoveryState: 'resolved' });
+  assert.doesNotMatch(resolved, /Item Ready for Retrieval/);
+});
+
+test('unsized legacy reservations expose owner confirmation without changing historical details', () => {
+  const output = renderCard('IncomingReservationCard', { listing: null, loading: false, notice: null }, {
+    reservationId: 'legacy', listingId: 'item', status: 'approved', pickupMethod: 'smart_locker', lockerId: null,
+    startDate: '2026-12-01', endDate: '2026-12-02', ratePerDaySnapshot: 10, depositSnapshot: 20,
+  });
+  assert.match(output, /Confirm standard locker fit/); assert.match(output, /Confirm large locker fit/);
+  assert.match(output, /does not change the original listing or reservation terms/);
+});
 for (const component of ["BorrowingReservationCard", "IncomingReservationCard"]) {
   test(`${component} keeps dates, recorded prices and locker controls when item reads fail or are pending`, () => {
     for (const loading of [false, true]) {

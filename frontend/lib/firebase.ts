@@ -1,9 +1,18 @@
-import { initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
-import { getStorage } from "firebase/storage";
+import { getApps, initializeApp } from "firebase/app";
+import { connectAuthEmulator, getAuth } from "firebase/auth";
+import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
+import { connectStorageEmulator, getStorage } from "firebase/storage";
 
-const firebaseConfig = {
+import { connectFunctionsEmulator, getFunctions } from "firebase/functions";
+import { Platform } from "react-native";
+import { resolveFirebaseEnvironment } from "./firebase-environment";
+
+// Expo statically substitutes direct EXPO_PUBLIC references. Never dynamically
+// index process.env here; invalid explicit configuration must not select production.
+export const firebaseEnvironment = resolveFirebaseEnvironment(
+  process.env.EXPO_PUBLIC_FIREBASE_MODE, process.env.EXPO_PUBLIC_FIREBASE_EMULATOR_HOST, Platform.OS,
+);
+const productionConfig = {
   apiKey: "AIzaSyAxuqGbuMoSsKV1dx9jW8zsdpHCudis97g",
   authDomain: "sharedshed-a21bd.firebaseapp.com",
   projectId: "sharedshed-a21bd",
@@ -12,12 +21,32 @@ const firebaseConfig = {
   appId: "1:401740285234:web:89bfb0c4f12d588518432b",
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-
-//Initialize authentication
+const firebaseConfig = firebaseEnvironment.mode === "emulator" ? {
+  apiKey: "demo-sharedshed-local-key", authDomain: "localhost",
+  projectId: firebaseEnvironment.projectId, storageBucket: firebaseEnvironment.storageBucket,
+  appId: "demo-sharedshed-local-app",
+} : productionConfig;
+const signature = firebaseEnvironment.mode === "emulator"
+  ? `emulator:${firebaseEnvironment.projectId}:${firebaseEnvironment.host}` : "production:sharedshed-a21bd";
+const globals = globalThis as typeof globalThis & { __sharedshedFirebaseBinding?: string };
+const existing = getApps().find(app => app.name === "[DEFAULT]");
+if ((existing && existing.options.projectId !== firebaseConfig.projectId)
+    || (globals.__sharedshedFirebaseBinding && globals.__sharedshedFirebaseBinding !== signature)
+    || (existing && firebaseEnvironment.mode === "emulator" && !globals.__sharedshedFirebaseBinding)) {
+  throw new Error("Firebase environment changed. Fully reload the app; switching existing SDK connections in place is blocked.");
+}
+const app = existing ?? initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 const storage = getStorage(app);
-
-export { auth, db, storage };
+const functions = getFunctions(app, "us-central1");
+if (firebaseEnvironment.mode === "emulator" && !globals.__sharedshedFirebaseBinding) {
+  const { host, ports } = firebaseEnvironment;
+  connectAuthEmulator(auth, `http://${host}:${ports.auth}`, { disableWarnings: true });
+  connectFirestoreEmulator(db, host, ports.firestore);
+  connectStorageEmulator(storage, host, ports.storage);
+  connectFunctionsEmulator(functions, host, ports.functions);
+}
+globals.__sharedshedFirebaseBinding = signature;
+console.info(`[Firebase] ${firebaseEnvironment.mode === "emulator" ? "LOCAL EMULATORS" : "PRODUCTION"}: ${firebaseEnvironment.projectId}`);
+export { auth, db, storage, functions };

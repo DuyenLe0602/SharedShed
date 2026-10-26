@@ -9,7 +9,7 @@
     "build": "tsc",
     "serve": "npm run build && firebase emulators:start --only functions",
     "deploy": "firebase deploy --only functions:manageListing",
-    "lint": "eslint ."
+    "lint": "../frontend/node_modules/.bin/eslint src"
   },
   "dependencies": {
     "firebase-admin": "^13.0.0",

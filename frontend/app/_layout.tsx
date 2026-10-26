@@ -1,3 +1,4 @@
+import FirebaseEnvironmentGate from "@/components/FirebaseEnvironmentGate";
 import { router, Stack, useSegments, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import "react-native-reanimated";
@@ -31,6 +32,7 @@ function AuthGate({ children }: PropsWithChildren) {
 
 export default function RootLayout() {
   return (
+    <FirebaseEnvironmentGate>
     <ProfileProvider>
       <AuthGate>
         <Stack screenOptions={{ headerShown: false }}>
@@ -46,5 +48,6 @@ export default function RootLayout() {
         <StatusBar style="light" />
       </AuthGate>
     </ProfileProvider>
+    </FirebaseEnvironmentGate>
   );
 }

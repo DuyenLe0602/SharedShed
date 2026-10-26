@@ -41,6 +41,7 @@ const ALLOWED_LISTING_FIELDS = [
   "ratePerDay",
   "deposit",
   "lockerOnly",
+  "lockerFit",
   "imageUrls",
   "unavailableDateRanges",
   "createdAt",
@@ -365,6 +366,12 @@ export function validateListingDraft(
   draft: ListingDraft,
   images: LocalListingImage[],
 ) {
+  if (draft.lockerFit !== undefined && !["standard", "large", "oversized"].includes(draft.lockerFit)) {
+    throw new Error("Choose a valid locker size.");
+  }
+  if (draft.lockerFit === "oversized" && draft.lockerOnly) {
+    throw new Error("Oversized items must use in-person pickup.");
+  }
   const title = draft.title.trim();
 
   const description =
@@ -573,6 +580,8 @@ export async function createListing(
       draft,
       images,
     );
+
+  if (!values.lockerFit) throw new Error("Choose the item’s locker size before publishing.");
 
   const profileSnapshot =
     await getDoc(
@@ -789,6 +798,8 @@ export async function createListing(
 
       lockerOnly:
         values.lockerOnly,
+
+      ...(values.lockerFit ? { lockerFit: values.lockerFit } : {}),
 
       imageUrls:
         urls,

@@ -49,6 +49,7 @@ export default function ListingForm({
       category: initialListing.category, condition: initialListing.condition,
       ratePerDay: String(initialListing.ratePerDay), deposit: initialListing.deposit === null ? "" : String(initialListing.deposit),
       lockerOnly: initialListing.lockerOnly,
+      lockerFit: initialListing.lockerFit,
     } : initialDraft);
 
   const [images, setImages] =
@@ -190,6 +191,24 @@ export default function ListingForm({
         </View>
       </View>
 
+      <FieldLabel text="Item size for Smart Locker pickup" />
+      <Text style={styles.noticeText}>Include packaging and accessories. Dimensions are approximate; check that the item clears the door.</Text>
+      <View style={styles.chips}>
+        {([
+          ["standard", "Fits a standard locker"],
+          ["large", "Requires the large locker"],
+          ["oversized", "Too large for any locker"],
+        ] as const).map(([value, label]) => (
+          <Choice key={value} label={label} selected={draft.lockerFit === value}
+            onPress={() => !publishing && setDraft(current => ({ ...current, lockerFit: value,
+              lockerOnly: value === "oversized" ? false : current.lockerOnly }))} />
+        ))}
+      </View>
+      <Text style={styles.noticeText}>
+        Standard: approximately 13.3″ W × 15.4″ H × 18″ D. Large: approximately 13.3″ W × 39.3″ H × 18″ D.
+        {initialListing ? " Changes apply to future requests; existing reservation requirements stay unchanged." : ""}
+      </Text>
+      {draft.lockerFit === "oversized" && <Text style={styles.noticeText}>In-person pickup only. This item cannot use Smart Lockers.</Text>}
       <FieldLabel text="Locker requirement" />
 
       <Pressable
@@ -220,7 +239,7 @@ export default function ListingForm({
           <Text
             style={styles.pickupTitle}
           >
-            Borrower Choice
+            {draft.lockerFit === "oversized" ? "In-person pickup only" : "Borrower Choice"}
           </Text>
 
           <Text
@@ -228,17 +247,15 @@ export default function ListingForm({
               styles.pickupDescription
             }
           >
-            The borrower can choose
-            either in-person pickup or
-            Smart Locker when making
-            the reservation.
+            {draft.lockerFit === "oversized" ? "This item uses in-person pickup only." : "The borrower can choose either in-person pickup or Smart Locker when making the reservation."}
           </Text>
         </View>
       </Pressable>
 
       <Pressable
+        disabled={publishing || draft.lockerFit === "oversized"}
         onPress={() =>
-          set("lockerOnly", true)
+          draft.lockerFit !== "oversized" && set("lockerOnly", true)
         }
         style={[
           styles.pickup,
@@ -313,8 +330,10 @@ export default function ListingForm({
         </Pressable>)}
         <Text style={styles.noticeText}>New details and prices apply to new requests. Existing transaction terms and photos are preserved.</Text>
       </View>}
+      {!draft.lockerFit && <Text accessibilityRole="alert" style={styles.noticeText}>Choose the item’s locker size before saving.</Text>}
       <CustomButton
         title={initialListing ? "Save Changes" : "Publish Listing"}
+        disabled={!draft.lockerFit}
         loading={publishing}
         onPress={() =>
           void onPublish(

@@ -105,7 +105,7 @@ export default function ItemDetailsScreen() {
    */
   const pickupMethod:
     PickupMethod =
-    listing.lockerOnly
+    listing.lockerFit === "oversized" ? "in_person" : listing.lockerOnly
       ? "smart_locker"
       : selectedPickupMethod;
 
@@ -284,7 +284,7 @@ export default function ItemDetailsScreen() {
           icon="location-outline"
           label="Pickup"
           value={
-            listing.lockerOnly
+            listing.lockerFit === "oversized" ? "In-person only" : listing.lockerOnly
               ? "Smart Locker Required"
               : "Borrower Choice"
           }
@@ -372,6 +372,7 @@ export default function ItemDetailsScreen() {
           <>
             {!listing.lockerOnly && (
               <Section title="Pickup Method">
+                {!listing.lockerFit && <Text style={styles.lockerNoticeText}>Smart Locker pickup is unavailable until the owner confirms the item’s size.</Text>}
                 <PickupOption
                   title="In Person"
                   description="Meet the lender directly to pick up the item."
@@ -386,7 +387,7 @@ export default function ItemDetailsScreen() {
                   }
                 />
 
-                <PickupOption
+                {["standard", "large"].includes(listing.lockerFit ?? "") && (<PickupOption
                   title="Smart Locker"
                   description="Use a temporary passcode to pick up the item from a SharedShed locker."
                   selected={
@@ -398,7 +399,7 @@ export default function ItemDetailsScreen() {
                       "smart_locker",
                     )
                   }
-                />
+                />)}
               </Section>
             )}
 
@@ -458,13 +459,14 @@ export default function ItemDetailsScreen() {
                 }
               />
 
+              {listing.lockerOnly && !listing.lockerFit && <Text style={styles.lockerNoticeText}>The owner must confirm this item’s size before new Smart Locker requests can be made.</Text>}
               <CustomButton
                 title="Request Selected Dates"
                 loading={
                   requesting
                 }
                 disabled={
-                  !dates?.endDate
+                  !dates?.endDate || (pickupMethod === "smart_locker" && !["standard", "large"].includes(listing.lockerFit ?? ""))
                 }
                 onPress={() =>
                   void requestDates()

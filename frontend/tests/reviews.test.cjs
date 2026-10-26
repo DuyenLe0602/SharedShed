@@ -55,7 +55,7 @@ function backend() {
     new Function("exports", "require", compiled)(exports, name => {
       if (name === "firebase-admin/app") return { initializeApp: () => adminApp };
       if (name === "firebase-admin/firestore") return { ...adminRequire(name), getFirestore: () => admin };
-      if (["./locker-setup", "./listing-management"].includes(name)) return load(`${name.slice(2)}.ts`);
+      if (name.startsWith("./")) return load(`${name.slice(2)}.ts`);
       return adminRequire(name);
     });
     return exports;
@@ -90,7 +90,7 @@ async function seed(name, status = "completed", pickupMethod = "in_person", over
   const reservationId = id(name);
   await admin.doc(`reservations/${reservationId}`).set({
     reservationId, listingId: `listing-${reservationId}`, ownerUid: owner, borrowerUid: borrower,
-    status, pickupMethod, lockerId: null, startDate: "2026-10-14", endDate: "2026-10-15",
+    status, pickupMethod, lockerId: null, ...(pickupMethod === "smart_locker" ? { lockerFitSnapshot: "standard" } : {}), startDate: "2026-10-14", endDate: "2026-10-15",
     createdAt: Timestamp.now(), updatedAt: Timestamp.now(), ...overrides,
   });
   return reservationId;
@@ -101,12 +101,12 @@ function payload(reservationId, overrides = {}) {
 }
 async function lockerFixture(name, { status = "approved", assigned = false, lockerStatus = "reserved" } = {}) {
   const reservationId = await seed(name, status, "smart_locker");
-  const lockerId = id(`locker-${name}`);
+  const lockerId = "locker_2";
   if (status === "pending") {
     const listingId = `listing-${reservationId}`;
     await admin.doc(`listings/${listingId}`).set({
       listingId, ownerUid: owner, title: "Shared drill", description: "Working drill for local tests.",
-      category: "tools", condition: "Good", ratePerDay: 10, deposit: null, lockerOnly: true,
+      category: "tools", condition: "Good", ratePerDay: 10, deposit: null, lockerOnly: true, lockerFit: "standard",
       imageUrls: ["emulator-image"], status: "available", createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
       unavailableDateRanges: [{ reservationId, startDate: "2026-10-14", endDate: "2026-10-15", status: "pending" }],
     });
@@ -176,6 +176,9 @@ function watch(subscribe) {
 
 test("SharedShed review security and service integration", async t => {
   try {
+    await admin.doc("lockerConfiguration/current").set({ enabled: true, policyVersion: 2 });
+    for (let n = 1; n <= 4; n++) await admin.doc(`lockers/locker_${n}`).set({ status: "maintenance", currentReservationId: null, currentUserUid: null,
+      sizeClass: n === 1 ? "large" : "standard", configurationVersion: 2 });
     const completed = await seed("completed");
     await t.test("borrower submits a 1-star review with an optional comment", async () => {
       await borrowerService.submitReview(completed, 1, "  Helpful lender  ");
@@ -363,15 +366,15 @@ test("SharedShed review security and service integration", async t => {
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date());
       const reservationId = await seed("same-day-locker", "pending", "smart_locker", { startDate: today, endDate: today });
       const listingId = `listing-${reservationId}`;
-      const lockerId = id("locker");
+      const lockerId = "locker_2";
       await admin.doc(`listings/${listingId}`).set({
         listingId, ownerUid: owner, title: "Shared drill", description: "Working drill for local tests.",
-        category: "tools", condition: "Good", ratePerDay: 10, deposit: null, lockerOnly: true,
+        category: "tools", condition: "Good", ratePerDay: 10, deposit: null, lockerOnly: true, lockerFit: "standard",
         imageUrls: ["emulator-image"], status: "available", createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
         unavailableDateRanges: [{ reservationId, startDate: today, endDate: today, status: "pending" }],
       });
       await admin.doc(`lockers/${lockerId}`).set({
-        status: "available", currentReservationId: null, currentUserUid: null,
+        status: "available", currentReservationId: null, currentUserUid: null, sizeClass: "standard", configurationVersion: 2,
       });
       const lenderReservations = services(owner, false, "services/reservation-service.ts");
       const borrowerReservations = services(borrower, false, "services/reservation-service.ts");
@@ -413,7 +416,7 @@ test("SharedShed review security and service integration", async t => {
       // These must not hide or block genuinely eligible lockers on later calls.
       await admin.doc(`lockers/${id("stale-available")}`).set({ status: "available", currentReservationId: "another-reservation" });
       await admin.doc(`lockers/${id("missing-owner-field")}`).set({ status: "available" });
-      await assert.rejects(lockerService().retrySmartLockerSetup(reservationId), /No Smart Lockers are currently available/);
+      await assert.rejects(lockerService().retrySmartLockerSetup(reservationId), /No standard lockers are currently available/);
       assert.equal((await admin.doc(`reservations/${reservationId}`).get()).data().status, "approved");
       assert.equal((await admin.doc(`reservations/${reservationId}`).get()).data().lockerId, null);
       assert.equal((await reservationCodes(reservationId)).size, 0);
@@ -421,21 +424,21 @@ test("SharedShed review security and service integration", async t => {
     });
     await t.test("partial approval failure saves approval, notifies without promising readiness, and recovers separately", async () => {
       const { reservationId, lockerId } = await lockerFixture("partial-approval", { status: "pending" });
-      await assert.rejects(lockerService().respondToReservation(reservationId, "approved"), /No Smart Lockers/);
+      await assert.rejects(lockerService().respondToReservation(reservationId, "approved"), /No standard lockers/);
       assert.equal((await admin.doc(`reservations/${reservationId}`).get()).data().status, "approved");
       assert.equal((await reservationCodes(reservationId)).size, 0);
       const notifications = () => admin.collection(`users/${borrower}/notifications`).where("reservationId", "==", reservationId).get();
       const sent = await notifications();
       assert.equal(sent.size, 1);
       assert.match(sent.docs[0].data().body, /Wait for the lender/);
-      await admin.doc(`lockers/${lockerId}`).set({ status: "available", currentReservationId: null, currentUserUid: null });
+      await admin.doc(`lockers/${lockerId}`).set({ status: "available", currentReservationId: null, currentUserUid: null, sizeClass: "standard", configurationVersion: 2 });
       await lockerService().retrySmartLockerSetup(reservationId);
       assert.equal((await notifications()).size, 1);
       assert.equal((await reservationCodes(reservationId)).size, 1);
     });
     await t.test("concurrent initial setup claims one locker and creates exactly one active code", async () => {
       const { reservationId, lockerId } = await lockerFixture("parallel-setup");
-      await admin.doc(`lockers/${lockerId}`).set({ status: "available", currentReservationId: null, currentUserUid: null });
+      await admin.doc(`lockers/${lockerId}`).set({ status: "available", currentReservationId: null, currentUserUid: null, sizeClass: "standard", configurationVersion: 2 });
       const results = await Promise.all(Array.from({ length: 4 }, () => lockerService().retrySmartLockerSetup(reservationId)));
       assert.equal(new Set(results.map(result => result.passcode)).size, 1);
       assert(results.every(result => result.lockerId === lockerId));
@@ -447,7 +450,7 @@ test("SharedShed review security and service integration", async t => {
     });
     await t.test("different reservations cannot claim the same available locker", async () => {
       const a = await lockerFixture("competing-a"), b = await lockerFixture("competing-b");
-      await admin.doc(`lockers/${a.lockerId}`).set({ status: "available", currentReservationId: null, currentUserUid: null });
+      await admin.doc(`lockers/${a.lockerId}`).set({ status: "available", currentReservationId: null, currentUserUid: null, sizeClass: "standard", configurationVersion: 2 });
       const outcomes = await Promise.allSettled([a, b].map(row => lockerService().retrySmartLockerSetup(row.reservationId)));
       assert.equal(outcomes.filter(row => row.status === "fulfilled").length, 1);
       const loser = outcomes[0].status === "rejected" ? a : b;
@@ -523,7 +526,7 @@ test("SharedShed review security and service integration", async t => {
     });
     await t.test("a transaction failure rolls back locker and code writes and remains safely retryable", async () => {
       const { reservationId, lockerId } = await lockerFixture("atomic-rollback");
-      await admin.doc(`lockers/${lockerId}`).set({ status: "available", currentReservationId: null, currentUserUid: null });
+      await admin.doc(`lockers/${lockerId}`).set({ status: "available", currentReservationId: null, currentUserUid: null, sizeClass: "standard", configurationVersion: 2 });
       const original = admin.runTransaction;
       admin.runTransaction = function (action, ...options) {
         return original.call(this, tx => action(new Proxy(tx, { get(target, key) {

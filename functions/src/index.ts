@@ -1,10 +1,11 @@
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
-import { error as logError } from "firebase-functions/logger";
-import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https";
-import { setupLockerStage } from "./locker-setup";
-import { manageOwnerListing } from "./listing-management";
 import { getStorage } from "firebase-admin/storage";
+import { error as logError, warn as logWarning } from "firebase-functions/logger";
+import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https";
+import { onSchedule } from "firebase-functions/v2/scheduler";
+import { manageOwnerListing } from "./listing-management";
+import { lockerAction, processDueLockerWorkflows, type LockerAction } from "./locker-lifecycle";
 
 initializeApp();
 const db = getFirestore();
@@ -22,38 +23,44 @@ export const manageListing = onCall(async request => {
   }
 });
 
-async function runLockerAction(request: CallableRequest, stage: "dropoff" | "pickup") {
+async function runLockerAction(request: CallableRequest, action: LockerAction) {
   if (!request.auth) throw new HttpsError("unauthenticated", "You must be signed in.");
   const reservationId = request.data?.reservationId;
   if (typeof reservationId !== "string" || !reservationId.trim() || reservationId.includes("/")) {
     throw new HttpsError("invalid-argument", "A valid reservation ID is required.");
   }
   try {
-    return await setupLockerStage(db, reservationId, request.auth.uid, stage);
+    return await lockerAction(db, reservationId, request.auth.uid, action,
+      action === "recover" ? { confirmedFit: request.data?.confirmedFit } : {});
   } catch (cause) {
-    if (cause instanceof HttpsError) throw cause;
-    // Log the operation and SDK error code, never passcodes or document contents.
+    if (cause instanceof HttpsError) {
+      const reason = (cause.details as { reason?: unknown } | undefined)?.reason;
+      logWarning("Smart Locker action rejected", {
+        action, reservationId, errorCode: cause.code,
+        reason: typeof reason === "string" ? reason : "recognized_failure"
+      });
+      throw cause;
+    }
     logError("Smart Locker operation failed", {
-      stage,
+      action,
+      reservationId,
       errorCode: typeof cause === "object" && cause !== null && "code" in cause ? cause.code : "unknown",
     });
-    throw new HttpsError("unavailable", "Smart Locker setup is temporarily unavailable. Please try again later.");
+    throw new HttpsError("unavailable", "Smart Locker access is temporarily unavailable. Please try again later.");
   }
 }
 
-export const assignLockerAndCreateDropoffPasscode = onCall(async request =>
-  runLockerAction(request, "dropoff"));
-
-export const completeLenderDropoff = onCall(async request => {
-  const result = await runLockerAction(request, "pickup");
-  return {
-    success: true, lockerId: result.lockerId,
-    status: "ready_for_pickup", borrowerPasscodeCreated: true,
-  };
-});
-
+export const assignLockerAndCreateDropoffPasscode = onCall(request => runLockerAction(request, "setup"));
+export const completeLenderDropoff = onCall(request => runLockerAction(request, "dropoff"));
+export const completeBorrowerPickup = onCall(request => runLockerAction(request, "pickup"));
+export const startBorrowerReturn = onCall(request => runLockerAction(request, "startReturn"));
+export const completeBorrowerReturn = onCall(request => runLockerAction(request, "return"));
+export const completeLenderRetrieval = onCall(request => runLockerAction(request, "retrieval"));
+export const recoverLockerAccess = onCall(request => runLockerAction(request, "recover"));
 // Stripe sandbox uses a hosted payment page; there are no native Stripe UI dependencies.
-export {
-  createStripeCheckout, stripePaymentWebhook, stripeCheckoutReturn,
-  reportDepositIssue, adminResolveDeposit, refundOnCompletedReservation,
-} from "./stripe-payments";
+export { adminResolveDeposit, createStripeCheckout, refundOnCompletedReservation, reportDepositIssue, stripeCheckoutReturn, stripePaymentWebhook } from "./stripe-payments";
+// Preserve the deployed job identity, replacing its calendar-date writer. The
+// default-off configuration must be enabled only after every handler is upgraded.
+export const issueDueInitialPasscodes = onSchedule({
+  schedule: "every 5 minutes", timeZone: "America/Chicago", maxInstances: 1, retryCount: 3,
+}, async () => { await processDueLockerWorkflows(db); });

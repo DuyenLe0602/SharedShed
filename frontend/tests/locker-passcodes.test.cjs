@@ -192,6 +192,17 @@ test('backend error messages and details are never echoed to users', () => {
   }
 });
 
+test('capacity reasons distinguish size and configuration; unknown details stay private', () => {
+  const { service } = reservationService({});
+  assert.match(service.lockerSetupErrorMessage({ code: 'functions/resource-exhausted', details: { reason: 'no_standard_locker' } }), /Lockers 2–4/);
+  assert.match(service.lockerSetupErrorMessage({ code: 'functions/resource-exhausted', details: { reason: 'no_large_locker' } }), /Locker 1/);
+  assert.match(service.lockerSetupErrorMessage({ code: 'functions/failed-precondition', details: { reason: 'locker_configuration_required' } }), /configuration/);
+  for (const reason of ['__proto__', 'toString', 'secret backend details']) {
+    const message = service.lockerSetupErrorMessage({ code: 'functions/unavailable', details: { reason } });
+    assert.equal(typeof message, 'string'); assert.doesNotMatch(message, /secret backend details|__proto__|toString/);
+  }
+});
+
 test('expired and future codes remain hidden even when their stored status is active', () => {
   const store = passcodeService();
   const received = [];
