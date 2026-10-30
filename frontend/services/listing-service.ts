@@ -193,13 +193,14 @@ function auditListingCreateRules(
     ],
 
     [
-      "deposit is null or number >= 0",
+      "deposit is null or a USD amount from 0 to 100000 in whole cents",
       listing.deposit === null ||
         (
           typeof listing.deposit ===
             "number" &&
           Number.isFinite(listing.deposit) &&
-          listing.deposit >= 0
+          listing.deposit >= 0 && listing.deposit <= 100000 &&
+          listing.deposit === Math.round(listing.deposit * 100) / 100
         ),
     ],
 
@@ -381,9 +382,8 @@ export function validateListingDraft(
     draft.ratePerDay,
   );
 
-  const deposit = draft.deposit.trim()
-    ? Number(draft.deposit)
-    : null;
+  const depositInput = draft.deposit.trim();
+  const deposit = depositInput ? Number(depositInput) : null;
 
   if (
     title.length < 3 ||
@@ -428,13 +428,14 @@ export function validateListingDraft(
   if (
     deposit !== null &&
     (
+      !/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(depositInput) ||
       !Number.isFinite(deposit) ||
       deposit < 0 ||
       deposit > 100000
     )
   ) {
     throw new Error(
-      "Enter a valid deposit or leave it blank.",
+      "Enter a deposit from $0 to $100,000 with up to two decimal places, or leave it blank.",
     );
   }
 

@@ -9,7 +9,7 @@ type Code = QueryDocumentSnapshot;
 export type LockerAction = "setup" | "dropoff" | "pickup" | "startReturn" | "return" | "retrieval" | "recover";
 type Purpose = "lender_dropoff" | "borrower_pickup" | "borrower_return" | "lender_retrieval";
 // Clock/code injection is for isolated tests only; callable inputs never populate it.
-type Options = { confirmedFit?: unknown; nowMs?: number; newCode?: () => string; expectedStage?: string };
+type Options = { confirmedFit?: unknown; nowMs?: number; newCode?: () => string; expectedStage?: string; systemExpiry?: boolean };
 const time = (value: unknown): number => value instanceof Timestamp ? value.toMillis() : NaN;
 const stamp = () => FieldValue.serverTimestamp();
 
@@ -63,6 +63,13 @@ export async function lockerAction(db: Firestore, id: string, uid: string, actio
         throw new HttpsError("permission-denied", borrowerAction ? "Only the borrower can perform this action." : "Only the lender can perform this action.");
       }
       if (typeof r.borrowerUid !== "string" || !r.borrowerUid || typeof r.ownerUid !== "string" || !r.ownerUid) precondition("participant_missing");
+      // A stored PIN or a disabled button is not payment authorization. The scheduler
+      // may renew/close unpaid access internally, but can never return its PIN to a caller.
+      const needsPayment = action === "pickup" || (action === "recover" && r.status === "ready_for_pickup");
+      if (needsPayment && !options.systemExpiry && (r.paymentStatus !== "paid" || r.paymentReviewRequired === true
+        || typeof r.stripePaymentIntentId !== "string" || !/^pi_[A-Za-z0-9_]+$/.test(r.stripePaymentIntentId))) {
+        throw new HttpsError("failed-precondition", "Stripe must confirm payment before borrower pickup or pickup-code recovery.", { reason: "payment_required" });
+      }
       const existing = (await tx.get(workflowRef)).data();
       if (existing && existing.version !== 2) precondition("workflow_version");
       const w: Data = existing ?? { version: 2, generation: 0, receipts: {} };
@@ -217,7 +224,7 @@ export async function lockerAction(db: Firestore, id: string, uid: string, actio
       const result: Data = { success: true, lockerId, status: nextStatus,
         ...(action === "dropoff" ? { borrowerPasscodeCreated: true } : {}),
         ...(action === "return" ? { lenderPasscodeCreated: true } : {}),
-        ...(!complete && target ? { passcode: keep?.id ?? candidate } : {}),
+        ...(!complete && target && targetUid === uid && !options.systemExpiry ? { passcode: keep?.id ?? candidate } : {}),
       };
       if (complete) next.receipts[action] = result;
       if (release) tx.update(lockerRef, { status: "available", currentReservationId: null, currentUserUid: null });
@@ -245,7 +252,7 @@ export async function processLockerExpiry(db: Firestore, id: string, nowMs = Dat
   const r = (await db.doc(`reservations/${id}`).get()).data();
   if (!r) return;
   if (r.status === "ready_for_pickup") {
-    try { await lockerAction(db, id, r.borrowerUid, "recover", { nowMs, expectedStage: "ready_for_pickup" }); }
+    try { await lockerAction(db, id, r.borrowerUid, "recover", { nowMs, expectedStage: "ready_for_pickup", systemExpiry: true }); }
     catch (cause) {
       if (!(cause instanceof HttpsError) || !["failed-precondition", "deadline-exceeded"].includes(cause.code)) throw cause;
       await markReview(db, id, nowMs);

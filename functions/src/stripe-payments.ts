@@ -4,40 +4,17 @@ import { error as logError } from "firebase-functions/logger";
 import { defineSecret } from "firebase-functions/params";
 import { onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { getAuth } from "firebase-admin/auth";
+import { checkoutReturnUrl, closeCancelledCheckout, processCollectionEvent, startCheckout, stripeCollectionGateway, validPaymentId } from "./payment-collection";
+export { calculateCharge } from "./payment-collection";
 
 const stripeKey = defineSecret("STRIPE_SECRET_KEY");
 const webhookSecret = defineSecret("STRIPE_WEBHOOK_SECRET");
 const getDb = () => getFirestore();
-const THIRTY_MINUTES = 30 * 60 * 1000;
-const DAY = 86400000;
 
 function validId(id: unknown): id is string {
   return typeof id === "string" && id.length > 0 && id.length <= 120 && !id.includes("/");
-}
-
-/** Inclusive calendar days, priced from reservation snapshots, not client input. */
-export function calculateCharge(data: Record<string, unknown>) {
-  const parseDay = (input: unknown) => {
-    if (typeof input !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input)) throw new Error("Invalid reservation date.");
-    const day = Date.parse(input + "T00:00:00.000Z");
-    if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== input) throw new Error("Invalid reservation date.");
-    return day;
-  };
-  const start = parseDay(data.startDate), end = parseDay(data.endDate);
-  const days = (end - start) / DAY + 1;
-  if (!Number.isInteger(days) || days < 1 || days > 365) throw new Error("Unsupported rental duration.");
-  const rate = data.ratePerDaySnapshot, deposit = data.depositSnapshot ?? 0;
-  if (typeof rate !== "number" || typeof deposit !== "number"
-    || !Number.isFinite(rate) || !Number.isFinite(deposit) || rate <= 0 || deposit < 0) {
-    throw new Error("Missing or invalid reservation pricing.");
-  }
-  const rateCents = Math.round(rate * 100), depositCents = Math.round(deposit * 100);
-  const rentalCents = rateCents * days;
-  if (rateCents < 1 || rentalCents + depositCents < 50 || rentalCents + depositCents > 99999999) {
-    throw new Error("Amount is outside Stripe Checkout's supported range.");
-  }
-  return { days, rentalCents, depositCents, totalCents: rentalCents + depositCents };
 }
 
 async function stripePost(path: string, input: URLSearchParams, idempotency: string) {
@@ -58,82 +35,21 @@ async function stripePost(path: string, input: URLSearchParams, idempotency: str
 
 const reservationRef = (id: string) => getDb().collection("reservations").doc(id);
 
-/** Borrower starts Checkout just before physical handoff. Only one active session per reservation. */
+/** Borrower-only entry point; exact parameters and idempotency keys survive process failures. */
 export const createStripeCheckout = onCall({ secrets: [stripeKey] }, async request => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first.");
   const id = request.data?.reservationId;
-  if (!validId(id)) throw new HttpsError("invalid-argument", "A reservation ID is required.");
-  const ref = reservationRef(id);
-  const now = Date.now();
-  const lock = randomUUID();
-  let reuse: string | null = null;
-  let charge: ReturnType<typeof calculateCharge> | null = null;
-  await getDb().runTransaction(async tx => {
-    const snap = await tx.get(ref);
-    const reservation = snap.data();
-    if (!reservation) throw new HttpsError("not-found", "Reservation not found.");
-    if (reservation.borrowerUid !== request.auth!.uid) throw new HttpsError("permission-denied", "Only the borrower can pay.");
-    if (!(["approved", "ready_for_pickup"].includes(reservation.status))) {
-      throw new HttpsError("failed-precondition", "Payment is only available before pickup.");
-    }
-    if (reservation.paymentStatus === "paid" || reservation.paymentStatus === "refunded") {
-      throw new HttpsError("failed-precondition", "This reservation has already been paid.");
-    }
-    try { charge = calculateCharge(reservation); } catch { throw new HttpsError("failed-precondition", "Reservation pricing needs attention."); }
-    if (reservation.stripeCheckoutUrl && reservation.stripeCheckoutExpiresAt > now) {
-      reuse = reservation.stripeCheckoutUrl;
-      return;
-    }
-    if (reservation.stripeCheckoutLock && reservation.stripeCheckoutLockAt > now - THIRTY_MINUTES) {
-      throw new HttpsError("aborted", "Checkout is being prepared. Retry shortly.");
-    }
-    tx.update(ref, { stripeCheckoutLock: lock, stripeCheckoutLockAt: now, updatedAt: FieldValue.serverTimestamp() });
-  });
-  if (reuse) return { url: reuse, ...charge! };
-  const calculated = charge!;
-  const projectId = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT;
-  if (!projectId) throw new HttpsError("internal", "Firebase project configuration is missing.");
-  const returnUrl = `https://us-central1-${projectId}.cloudfunctions.net/stripeCheckoutReturn`;
-  const input = new URLSearchParams({
-    mode: "payment", "payment_method_types[0]": "card", "client_reference_id": id,
-    "success_url": `${returnUrl}?result=success`, "cancel_url": `${returnUrl}?result=cancel`,
-    "metadata[reservationId]": id, "payment_intent_data[metadata][reservationId]": id,
-    "line_items[0][price_data][currency]": "usd",
-    "line_items[0][price_data][unit_amount]": String(calculated.rentalCents),
-    "line_items[0][price_data][product_data][name]": `SharedShed rental (${calculated.days} day${calculated.days === 1 ? "" : "s"})`,
-    "line_items[0][quantity]": "1",
-    "expires_at": String(Math.ceil((now + THIRTY_MINUTES + 60000) / 1000)),
-  });
-  if (calculated.depositCents > 0) {
-    input.set("line_items[1][price_data][currency]", "usd");
-    input.set("line_items[1][price_data][unit_amount]", String(calculated.depositCents));
-    input.set("line_items[1][price_data][product_data][name]", "Refundable security deposit");
-    input.set("line_items[1][quantity]", "1");
-  }
+  if (!validPaymentId(id)) throw new HttpsError("invalid-argument", "A reservation ID is required.");
   try {
-    const session = await stripePost("checkout/sessions", input, `checkout-${id}-${lock}`);
-    if (typeof session.id !== "string" || typeof session.url !== "string") throw new Error("Missing Checkout URL.");
-    await getDb().runTransaction(async tx => {
-      const snap = await tx.get(ref);
-      if (snap.data()?.stripeCheckoutLock !== lock) throw new HttpsError("aborted", "Checkout was replaced.");
-      tx.update(ref, {
-        paymentStatus: "pending", depositStatus: "pending", stripeCheckoutSessionId: session.id,
-        stripeCheckoutUrl: session.url, stripeCheckoutExpiresAt: session.expires_at * 1000,
-        rentalAmountCents: calculated.rentalCents, depositAmountCents: calculated.depositCents,
-        stripeCheckoutLock: FieldValue.delete(), stripeCheckoutLockAt: FieldValue.delete(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-    });
-    return { url: session.url, ...calculated };
+    const gateway = stripeCollectionGateway(stripeKey.value());
+    const user = await getAuth().getUser(request.auth.uid);
+    const project = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "";
+    return await startCheckout(getDb(), gateway, id, request.auth.uid, project, checkoutReturnUrl(project),
+      user.emailVerified ? user.email : undefined);
   } catch (cause) {
-    await getDb().runTransaction(async tx => {
-      const snap = await tx.get(ref);
-      if (snap.data()?.stripeCheckoutLock === lock) tx.update(ref, {
-        stripeCheckoutLock: FieldValue.delete(), stripeCheckoutLockAt: FieldValue.delete(),
-      });
-    });
     if (cause instanceof HttpsError) throw cause;
-    throw new HttpsError("unavailable", "Checkout could not be started. Retry shortly.");
+    logError("Checkout needs retry", { reservationId: id, errorCode: "collection_unavailable" });
+    throw new HttpsError("unavailable", "Checkout could not be prepared. Retry safely; the same payment attempt will be recovered.");
   }
 });
 
@@ -146,48 +62,34 @@ function validStripeSignature(raw: Buffer, signature: string | undefined, secret
   return candidates.some(candidate => /^[a-f\d]{64}$/i.test(candidate) && timingSafeEqual(Buffer.from(candidate, "hex"), Buffer.from(hash, "hex")));
 }
 
-/** Stripe's signed webhook is the ONLY source of truth for a successful payment. */
-export const stripePaymentWebhook = onRequest({ secrets: [webhookSecret] }, async (req, res) => {
+/** A signed event plus a fresh Stripe Session/PaymentIntent read confirms collection. */
+export const stripePaymentWebhook = onRequest({ secrets: [webhookSecret, stripeKey] }, async (req, res) => {
   if (req.method !== "POST") { res.status(405).send("Method not allowed"); return; }
-  if (!req.rawBody || !validStripeSignature(req.rawBody, req.headers["stripe-signature"] as string | undefined, webhookSecret.value())) {
+  if (!req.rawBody || req.rawBody.length > 1000000
+    || !validStripeSignature(req.rawBody, req.headers["stripe-signature"] as string | undefined, webhookSecret.value())) {
     res.status(400).send("Invalid signature"); return;
   }
-  let event: any;
+  let event: FirebaseFirestore.DocumentData;
   try { event = JSON.parse(req.rawBody.toString("utf8")); } catch { res.status(400).send("Invalid JSON"); return; }
-  if (event.type !== "checkout.session.completed" && event.type !== "checkout.session.async_payment_succeeded") {
-    res.status(200).send("Ignored"); return;
-  }
-  const session = event.data?.object;
-  const id = session?.metadata?.reservationId;
-  if (!validId(id) || event.livemode !== false || session?.livemode !== false
-    || session?.payment_status !== "paid" || typeof session?.payment_intent !== "string") {
-    res.status(200).send("Not a paid SharedShed session"); return;
-  }
   try {
-    await getDb().runTransaction(async tx => {
-      const ref = reservationRef(id);
-      const snap = await tx.get(ref);
-      const data = snap.data();
-      if (!data || data.stripeCheckoutSessionId !== session.id || data.paymentStatus === "paid") return;
-      if (data.paymentStatus !== "pending") return;
-      const { rentalCents, depositCents, totalCents } = calculateCharge(data);
-      if (data.rentalAmountCents !== rentalCents || data.depositAmountCents !== depositCents
-        || session.amount_total !== totalCents || session.currency !== "usd") {
-        logError("Mismatch between paid session and reservation", { reservationId: id });
-        return;
-      }
-      tx.update(ref, {
-        paymentStatus: "paid", depositStatus: depositCents > 0 ? "held" : "not_required",
-        stripePaymentIntentId: session.payment_intent, ownerEarningsCents: rentalCents,
-        paidAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
-        paymentReviewRequired: ["cancelled", "declined"].includes(data.status),
-      });
-    });
+    const project = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "";
+    await processCollectionEvent(getDb(), stripeCollectionGateway(stripeKey.value()), event, project);
     res.status(200).send("OK");
-  } catch (cause) {
-    logError("Stripe webhook failed; Stripe can retry", { reservationId: id, cause });
+  } catch {
+    logError("Stripe collection event needs retry", { errorCode: "collection_event_unavailable" });
     res.status(500).send("Retry");
   }
+});
+
+/** Retried by Eventarc. Closes open sessions only; refund policy belongs to DEP3. */
+export const expireCheckoutOnReservationCancellation = onDocumentUpdated({
+  document: "reservations/{reservationId}", secrets: [stripeKey], retry: true,
+}, async event => {
+  const before = event.data?.before.data(), after = event.data?.after.data();
+  if (!after || before?.status === after.status || !["cancelled", "declined"].includes(after.status)
+    || !after.activePaymentAttemptId) return;
+  await closeCancelledCheckout(getDb(), stripeCollectionGateway(stripeKey.value()), event.params.reservationId,
+    process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "");
 });
 
 /** Hosted Checkout needs an HTTPS return URL. Expo Go users reopen their running app manually. */

@@ -111,6 +111,130 @@ function observe(subscribe, predicate) {
 }
 test("Listing owner management and historical safety", async t => {
   try {
+    await t.test("DEP1 creation rules accept only owner-created USD deposits in whole cents", async () => {
+      const template = await row(await listing("deposit-template"));
+      const joined = AF.Timestamp.now();
+      await db.doc(`users/${owner}`).set({ uid: owner, username: "owner", displayName: "Owner", photoURL: null, rating: null, createdAt: joined });
+      const payload = (key, deposit) => ({ ...template, listingId: key, deposit,
+        ownerMemberSince: F.Timestamp.fromMillis(joined.toMillis()), createdAt: F.serverTimestamp(), updatedAt: F.serverTimestamp() });
+      for (const deposit of [null, 0, 0.01, 0.07, 0.29, 1.15, 12.34, 100000]) {
+        const key = id(`valid-deposit-${randomUUID()}`);
+        await F.setDoc(F.doc(clients[owner], "listings", key), payload(key, deposit));
+        assert.equal((await row(key)).deposit, deposit);
+      }
+      for (const deposit of [-1, 0.001, 1.234, 100000.01, NaN, Infinity, "12.34", true]) {
+        const key = id(`invalid-deposit-${randomUUID()}`);
+        await denied(F.setDoc(F.doc(clients[owner], "listings", key), payload(key, deposit)));
+        assert.equal(await read(`listings/${key}`), undefined);
+      }
+      for (const uid of [stranger, "anonymous"]) {
+        const key = id(`unauthorized-deposit-${uid}`);
+        await denied(F.setDoc(F.doc(clients[uid], "listings", key), payload(key, 12.34)));
+        assert.equal(await read(`listings/${key}`), undefined);
+      }
+    });
+    await t.test("DEP1 full publishing persists decimal, zero and no deposits with uploaded photos", async () => {
+      const profile = (await F.getDoc(F.doc(clients[owner], "users", owner))).data();
+      const image = fs.readFileSync(path.resolve(__dirname, "../assets/images/icon.png")).toString("base64");
+      const photos = [{ uri: `data:image/png;base64,${image}`, mimeType: "image/png" }];
+      const draft = { title: "Published deposit drill", description: "Published with an exact deposit through the real listing service.",
+        category: "power_tools", condition: "Good", ratePerDay: "10", lockerOnly: false, lockerFit: "standard" };
+      for (const [deposit, expected] of [["12.34", 12.34], ["0", 0], ["", null]]) {
+        const key = await service(owner, "listing-service.ts").createListing({ ...draft, deposit }, photos, profile);
+        const saved = await service(borrower, "listing-service.ts").getListing(key);
+        assert.equal(saved.deposit, expected); assert.equal(saved.ownerUid, owner);
+        assert((await S.getBytes(S.ref(stores[borrower], saved.imageUrls[0]))).byteLength > 0);
+      }
+      await assert.rejects(service("anonymous", "listing-service.ts").createListing({ ...draft, deposit: "12.34" }, photos, profile), /signed in/);
+    });
+    await t.test("DEP1 owner edits persist exact cents, zero and no deposit; backend rejects invalid amounts atomically", async () => {
+      const key = await listing("deposit-edit");
+      for (const deposit of [12.34, 0.29, 1.15, 0, null, 100000]) {
+        await act(key, "edit", { details: details(await row(key), { deposit, lockerOnly: false }) });
+        assert.equal((await service(owner, "listing-service.ts").getListing(key)).deposit, deposit);
+      }
+      const before = await row(key);
+      for (const deposit of [-1, 0.001, 12.345, 100000.01, NaN, Infinity, "12.34", true]) {
+        await assert.rejects(act(key, "edit", { details: details(before, { deposit }) }), error => error.code === "invalid-argument");
+        assert.deepEqual(await row(key), before);
+      }
+      for (const uid of [stranger, null]) {
+        await assert.rejects(act(key, "edit", { details: details(before, { deposit: 1.23 }) }, uid),
+          error => error.code === (uid ? "permission-denied" : "unauthenticated"));
+      }
+      for (const uid of [owner, borrower, stranger, "anonymous"]) {
+        await denied(F.updateDoc(F.doc(clients[uid], "listings", key), { deposit: 1.23, updatedAt: F.serverTimestamp() }));
+      }
+      assert.deepEqual(await row(key), before);
+    });
+    await t.test("DEP1 Save Changes persists decimal, zero and blank deposits through the actual client service", async () => {
+      const key = await listing("deposit-client-edit");
+      for (const [input, expected] of [["12.34", 12.34], ["0", 0], ["", null]]) {
+        const current = await service(owner, "listing-service.ts").getListing(key);
+        await service(owner).saveListingEdit(current, { title: current.title, description: current.description,
+          category: current.category, condition: current.condition, ratePerDay: String(current.ratePerDay), deposit: input, lockerOnly: false },
+        current.imageUrls.map(uri => ({ uri, storageUrl: uri })), []);
+        assert.equal((await row(key)).deposit, expected);
+      }
+      const before = await row(key);
+      await assert.rejects(service(stranger).saveListingEdit(before, {}, [], []), /Only the listing owner/);
+      assert.deepEqual(await row(key), before);
+    });
+    for (const status of ["pending", "approved", "checked_out", "ready_to_return", "completed", "cancelled"]) {
+      await t.test(`DEP1 editing deposit preserves every field of a legacy ${status} reservation`, async () => {
+        const key = await listing(`deposit-history-${status}`);
+        const rid = await reservation(key, status);
+        const before = await read(`reservations/${rid}`);
+        await act(key, "edit", { details: details(await row(key), { deposit: 99.99, lockerOnly: false }) });
+        assert.deepEqual(await read(`reservations/${rid}`), before);
+        assert.equal((await read(`reservationListingSnapshots/${rid}`)).listing.deposit, 50);
+        for (const uid of [owner, borrower, stranger]) {
+          await denied(F.updateDoc(F.doc(clients[uid], "reservations", rid), { depositSnapshot: 0, updatedAt: F.serverTimestamp() }));
+          await denied(F.updateDoc(F.doc(clients[uid], "reservationListingSnapshots", rid), { "listing.deposit": 0 }));
+        }
+        assert.deepEqual(await read(`reservations/${rid}`), before);
+      });
+    }
+    await t.test("DEP1 new requests snapshot the current deposit while older request snapshots remain immutable", async () => {
+      const key = await listing("deposit-new-snapshots");
+      const reserve = service(borrower, "reservation-service.ts");
+      await act(key, "edit", { details: details(await row(key), { deposit: 12.34, lockerOnly: false }) });
+      const first = await reserve.requestListingDates(key, "2031-12-01", "2031-12-02", "in_person");
+      const before = await read(`reservations/${first}`);
+      assert.equal(before.depositSnapshot, 12.34); assert.equal(before.listingSnapshot.deposit, 12.34);
+      await service(owner, "reservation-service.ts").respondToReservation(first, "approved");
+      const approved = await read(`reservations/${first}`);
+      await act(key, "edit", { details: details(await row(key), { deposit: 99.99, lockerOnly: false }) });
+      const second = await reserve.requestListingDates(key, "2031-12-03", "2031-12-04", "in_person");
+      assert.equal((await read(`reservations/${second}`)).depositSnapshot, 99.99);
+      assert.deepEqual(await read(`reservations/${first}`), approved);
+      await denied(F.updateDoc(F.doc(clients[borrower], "reservations", first), { "listingSnapshot.deposit": 0 }));
+    });
+    await t.test("DEP1 a forged reservation deposit is denied together with its date block", async () => {
+      const key = await listing("forged-deposit"), before = await row(key), rid = id("forged-deposit-reservation");
+      await denied(F.runTransaction(clients[borrower], async tx => {
+        const ref = F.doc(clients[borrower], "listings", key), current = (await tx.get(ref)).data();
+        const range = { reservationId: rid, startDate: "2031-12-01", endDate: "2031-12-02", status: "pending" };
+        tx.set(F.doc(clients[borrower], "reservations", rid), { reservationId: rid, listingId: key, ownerUid: owner, borrowerUid: borrower,
+          startDate: range.startDate, endDate: range.endDate, status: "pending", pickupMethod: "in_person", lockerId: null,
+          ratePerDaySnapshot: current.ratePerDay, depositSnapshot: 0, paymentStatus: "not_required",
+          createdAt: F.serverTimestamp(), updatedAt: F.serverTimestamp() });
+        tx.update(ref, { unavailableDateRanges: [range], updatedAt: F.serverTimestamp() });
+      }));
+      assert.equal(await read(`reservations/${rid}`), undefined); assert.deepEqual(await row(key), before);
+    });
+    await t.test("DEP1 concurrent edits and requests preserve one consistent agreed deposit", async () => {
+      const key = await listing("deposit-race");
+      await act(key, "edit", { details: details(await row(key), { deposit: 12.34, lockerOnly: false }) });
+      const [rid] = await Promise.all([
+        service(borrower, "reservation-service.ts").requestListingDates(key, "2031-12-01", "2031-12-02", "in_person"),
+        act(key, "edit", { details: details(await row(key), { deposit: 99.99, lockerOnly: false }) }),
+      ]);
+      const booking = await read(`reservations/${rid}`);
+      assert([12.34, 99.99].includes(booking.depositSnapshot));
+      assert.equal(booking.depositSnapshot, booking.listingSnapshot.deposit);
+      assert.equal((await row(key)).deposit, 99.99);
+    });
     await t.test("fit edits persist and new Smart Locker requests preserve immutable fit snapshots", async () => {
       const key = await listing("fit-snapshot");
       await act(key, "edit", { details: details(await row(key), { lockerFit: "standard" }) });
@@ -437,7 +561,8 @@ test("Listing owner management and historical safety", async t => {
       const key = await listing("deployed-legacy-policy");
       await db.doc(`listings/${key}`).update({ lockerOnly: AF.FieldValue.delete(), pickupMethod: "in_person" });
       const rid = await service(borrower, "reservation-service.ts").requestListingDates(key, "2026-12-20", "2026-12-21", "in_person");
-      await db.doc(`reservations/${rid}`).update({ lockerId: AF.FieldValue.delete() });
+      // Existing Stripe rules require an already-paid fixture before handoff.
+      await db.doc(`reservations/${rid}`).update({ lockerId: AF.FieldValue.delete(), paymentStatus: "paid" });
       await service(owner, "reservation-service.ts").respondToReservation(rid, "approved");
       assert.equal((await read(`reservations/${rid}`)).status, "approved");
       await F.updateDoc(F.doc(clients[owner], "reservations", rid), { status: "checked_out", updatedAt: F.serverTimestamp() });

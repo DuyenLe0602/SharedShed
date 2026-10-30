@@ -171,20 +171,13 @@ export default function ListingForm({
         </View>
 
         <View style={styles.priceField}>
-          <FieldLabel text="Deposit (optional)" />
+          <FieldLabel text="Deposit (USD, optional)" />
 
           <CustomInput
             placeholder="0.00"
             value={draft.deposit}
-            onChangeText={(value) =>
-              set(
-                "deposit",
-                value.replace(
-                  /[^0-9.]/g,
-                  "",
-                ),
-              )
-            }
+            accessibilityLabel="Deposit amount in USD (optional)"
+            onChangeText={(value) => set("deposit", value)}
             keyboardType="decimal-pad"
             editable={!publishing}
           />

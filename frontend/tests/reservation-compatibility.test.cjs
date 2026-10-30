@@ -138,7 +138,7 @@ test("a missing management deployment fails before any new photo is read or uplo
   assert.equal(photoReads, 0);
 });
 function renderCard(component, state, booking) {
-  const native = tag => ({ children }) => React.createElement(tag, null, children);
+  const native = tag => function Native({ children }) { return React.createElement(tag, null, children); };
   const pricing = load("utils/reservation-pricing.ts", require);
   const resolve = name => {
     if (name === "react" || name === "react/jsx-runtime") return require(name);
@@ -150,6 +150,8 @@ function renderCard(component, state, booking) {
     if (name === "@/hooks/useReservationListing") return { useReservationListing: () => state };
     if (name === "@/hooks/useActivePasscode") return { useActivePasscode: () => ({ passcode: null, loading: false, error: null }) };
     if (name === "@/services/reservation-service") return {};
+    if (name === "@/services/stripe-service") return { describeDeposit: () => null };
+    if (name === "@/components/reservations/ReservationPaymentHistory") return { __esModule: true, default: () => null };
     if (name === "@/utils/reservation-pricing") return pricing;
     if (name === "@/components/reservations/ListingHistoryNotice") return load("components/reservations/ListingHistoryNotice.tsx", resolve);
     if (name === "./LockerRecoveryActions") return load("components/reservations/LockerRecoveryActions.tsx", resolve);
@@ -188,5 +190,15 @@ for (const component of ["BorrowingReservationCard", "IncomingReservationCard"])
     }
     const missingMoney = renderCard(component, { listing: null, loading: false, notice: "Item details unavailable" }, { ...reservation, ratePerDaySnapshot: undefined, depositSnapshot: undefined });
     assert(missingMoney.includes("Not recorded")); assert(!missingMoney.includes("NaN"));
+  });
+}
+
+for (const component of ["BorrowingReservationCard", "IncomingReservationCard"]) {
+  test(`DEP1 ${component} displays the agreed deposit instead of an edited listing amount`, () => {
+    for (const [depositSnapshot, expected] of [[null, "No deposit"], [0, "$0.00"], [12.34, "$12.34"], [undefined, "Not recorded"]]) {
+      const html = renderCard(component, { listing: { title: "Edited drill", deposit: 999, imageUrls: [] }, loading: false, notice: null },
+        { ...reservation, paymentStatus: "paid", depositSnapshot });
+      assert(html.includes(expected)); assert(!html.includes("$999.00"));
+    }
   });
 }

@@ -90,7 +90,7 @@ async function seed(name, status = "completed", pickupMethod = "in_person", over
   const reservationId = id(name);
   await admin.doc(`reservations/${reservationId}`).set({
     reservationId, listingId: `listing-${reservationId}`, ownerUid: owner, borrowerUid: borrower,
-    status, pickupMethod, lockerId: null, ...(pickupMethod === "smart_locker" ? { lockerFitSnapshot: "standard" } : {}), startDate: "2026-10-14", endDate: "2026-10-15",
+    status, pickupMethod, lockerId: null, ...(pickupMethod === "smart_locker" ? { lockerFitSnapshot: "standard", paymentStatus: "paid", stripePaymentIntentId: "pi_emulator_fixture" } : {}), startDate: "2026-10-14", endDate: "2026-10-15",
     createdAt: Timestamp.now(), updatedAt: Timestamp.now(), ...overrides,
   });
   return reservationId;
@@ -364,7 +364,7 @@ test("SharedShed review security and service integration", async t => {
     });
     await t.test("same-day approval and drop-off issue live 24-hour codes with review notifications enabled", async () => {
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date());
-      const reservationId = await seed("same-day-locker", "pending", "smart_locker", { startDate: today, endDate: today });
+      const reservationId = await seed("same-day-locker", "pending", "smart_locker", { startDate: today, endDate: today, paymentStatus: "paid" });
       const listingId = `listing-${reservationId}`;
       const lockerId = "locker_2";
       await admin.doc(`listings/${listingId}`).set({

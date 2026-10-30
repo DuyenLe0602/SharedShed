@@ -58,7 +58,7 @@ export const completeBorrowerReturn = onCall(request => runLockerAction(request,
 export const completeLenderRetrieval = onCall(request => runLockerAction(request, "retrieval"));
 export const recoverLockerAccess = onCall(request => runLockerAction(request, "recover"));
 // Stripe sandbox uses a hosted payment page; there are no native Stripe UI dependencies.
-export { adminResolveDeposit, createStripeCheckout, refundOnCompletedReservation, reportDepositIssue, stripeCheckoutReturn, stripePaymentWebhook } from "./stripe-payments";
+export { adminResolveDeposit, createStripeCheckout, expireCheckoutOnReservationCancellation, refundOnCompletedReservation, reportDepositIssue, stripeCheckoutReturn, stripePaymentWebhook } from "./stripe-payments";
 // Preserve the deployed job identity, replacing its calendar-date writer. The
 // default-off configuration must be enabled only after every handler is upgraded.
 export const issueDueInitialPasscodes = onSchedule({

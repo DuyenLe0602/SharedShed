@@ -47,7 +47,8 @@ function validateEdit(input: unknown, listing: Data, listingId: string, bucket: 
       || typeof data.description !== "string" || data.description.trim().length < 10 || data.description.trim().length > 1000
       || !CATEGORIES.has(data.category) || !["New", "Like New", "Good", "Fair", "Poor"].includes(data.condition)
       || typeof data.ratePerDay !== "number" || !Number.isFinite(data.ratePerDay) || data.ratePerDay <= 0 || data.ratePerDay > 10000
-      || !(data.deposit === null || (typeof data.deposit === "number" && Number.isFinite(data.deposit) && data.deposit >= 0 && data.deposit <= 100000))
+      || !(data.deposit === null || (typeof data.deposit === "number" && Number.isFinite(data.deposit) && data.deposit >= 0 && data.deposit <= 100000
+        && data.deposit === Math.round(data.deposit * 100) / 100))
       || typeof data.lockerOnly !== "boolean" || !Array.isArray(data.imageUrls) || data.imageUrls.length < 1 || data.imageUrls.length > 5
       || data.imageUrls.some((url: unknown) => typeof url !== "string" || url.length > 4096
         || (!(listing.imageUrls ?? []).includes(url) && !ownPhoto(url, listing.ownerUid, listingId, bucket)))

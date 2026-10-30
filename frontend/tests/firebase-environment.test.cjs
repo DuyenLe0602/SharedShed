@@ -61,3 +61,31 @@ test('bootstrap connects all four SDKs to the demo project and keeps production 
   const malformed = bootstrap('emulator', 'google.com'); assert(malformed.error); assert.equal(malformed.calls.length, 0);
   const stale = bootstrap('emulator', '127.0.0.1', 'web', 'sharedshed-a21bd'); assert(stale.error); assert.equal(stale.calls.length, 0);
 });
+
+
+test('Stripe Sandbox startup requires both local secrets before staging or starting services', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../scripts/lib/local-firebase.cjs'), 'utf8');
+  const staged = new Error('staging reached');
+  function prepare(contents, options = { stripeSandbox: true }) {
+    const context = { module: { exports: {} }, __dirname: path.resolve(__dirname, '../scripts/lib'), process,
+      require(name) {
+        if (name === 'node:fs') return { readFileSync() { if (contents === null) throw new Error('private filesystem detail'); return contents; },
+          mkdtempSync() { throw staged; } };
+        if (name === '../../lib/firebase-emulator-config.json') return configuration;
+        return require(name);
+      } };
+    vm.runInNewContext(source, context);
+    return context.module.exports.prepareEmulators(options);
+  }
+  for (const [contents, name] of [
+    ['', 'STRIPE_SECRET_KEY'], ['STRIPE_SECRET_KEY=sk_test_fixture', 'STRIPE_WEBHOOK_SECRET'],
+    ['STRIPE_SECRET_KEY=sk_live_fixture\nSTRIPE_WEBHOOK_SECRET=whsec_fixture', 'STRIPE_SECRET_KEY'],
+    ['STRIPE_SECRET_KEY=sk_test_fixture\nSTRIPE_WEBHOOK_SECRET=wrong_private_value', 'STRIPE_WEBHOOK_SECRET'],
+  ]) {
+    assert.throws(() => prepare(contents), error => error.message.includes(name) && !error.message.includes('wrong_private_value'));
+  }
+  assert.throws(() => prepare(null), error => /readable functions\/\.secret\.local/.test(error.message) && !error.message.includes('private filesystem detail'));
+  assert.throws(() => prepare('STRIPE_SECRET_KEY="sk_test_fixture"\nSTRIPE_WEBHOOK_SECRET="whsec_fixture"'), error => error === staged);
+  // Default offline mode never reads private credentials and still reaches staging.
+  assert.throws(() => prepare(null, {}), error => error === staged);
+});

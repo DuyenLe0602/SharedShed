@@ -358,6 +358,8 @@ service cloud.firestore {
           || (
             data.deposit is number
             && data.deposit >= 0
+            && data.deposit <= 100000
+            && data.deposit == math.round(data.deposit * 100) / 100.0
           )
         )
 
@@ -744,6 +746,9 @@ service cloud.firestore {
         && request.resource.data.status ==
           'pending'
 
+        // Payment is backend-owned. Clients cannot claim payment at creation.
+        && request.resource.data.paymentStatus == 'not_required'
+
         && request.resource.data.startDate is string
 
         && request.resource.data.endDate is string
@@ -888,6 +893,20 @@ service cloud.firestore {
 
       allow delete: if false;
 
+      // Immutable, sanitized transaction history; attempts and webhook payloads are private.
+      match /paymentHistory/{entryId} {
+        allow read: if isReservationParticipant(reservationId);
+        allow write: if false;
+      }
+      match /paymentReceipts/{attemptId} {
+        allow read: if request.auth != null
+          && get(/databases/$(database)/documents/reservations/$(reservationId)).data.borrowerUid == request.auth.uid;
+        allow write: if false;
+      }
+      match /paymentAttempts/{attemptId} {
+        allow read, write: if false;
+      }
+
       // Retain deployed condition-report access alongside listing management.
       match /conditionLogs/{stage} {
         allow read: if isReservationParticipant(reservationId);
@@ -975,6 +994,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /stripeWebhookEvents/{eventId} {
+      allow read, write: if false;
+    }
+
     match /passcodes/{passcodeId} {
 
       // Each participant may read only passcodes assigned to them.
@@ -985,7 +1008,10 @@ service cloud.firestore {
         )
         // A borrower must not receive pickup access before Stripe confirms payment.
         && (resource.data.purpose != 'borrower_pickup'
-          || get(/databases/$(database)/documents/reservations/$(resource.data.reservationId)).data.paymentStatus == 'paid');
+          || (get(/databases/$(database)/documents/reservations/$(resource.data.reservationId)).data.paymentStatus == 'paid'
+            && get(/databases/$(database)/documents/reservations/$(resource.data.reservationId)).data.get('paymentReviewRequired', false) == false
+            && get(/databases/$(database)/documents/reservations/$(resource.data.reservationId)).data.get('stripePaymentIntentId', '') is string
+            && get(/databases/$(database)/documents/reservations/$(resource.data.reservationId)).data.get('stripePaymentIntentId', '').matches('pi_[A-Za-z0-9_]+')));
 
       // Passcodes are generated and changed only by
       // trusted backend code using Firebase Admin SDK.

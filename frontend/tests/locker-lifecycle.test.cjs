@@ -1,4 +1,3 @@
-/* global __dirname */
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { randomUUID } = require('node:crypto');
@@ -28,7 +27,7 @@ async function fixture(fit = 'standard', extra = {}) {
   const id = `${prefix}-${randomUUID()}`;
   await db.doc(`reservations/${id}`).set({ reservationId: id, listingId: `${id}-item`, ownerUid: lender, borrowerUid: borrower,
     pickupMethod: 'smart_locker', status: 'approved', lockerId: null, startDate: '2026-12-01', endDate: '2026-12-02',
-    ratePerDaySnapshot: 10, depositSnapshot: 30, paymentStatus: 'not_required', createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
+    ratePerDaySnapshot: 10, depositSnapshot: 30, paymentStatus: 'paid', stripePaymentIntentId: 'pi_emulator_fixture', createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
     ...(fit ? { lockerFitSnapshot: fit } : {}), ...extra });
   return id;
 }
@@ -287,7 +286,8 @@ test('size-aware Smart Locker lifecycle against Firestore emulator', async t => 
     });
     await t.test('each handoff code is readable only by its assigned reservation participant', async () => {
       await withPasscodeReaders(async readers => {
-        await pool(); const id = await fixture(); const now = Date.now();
+        // Paid emulator fixture: Stripe rules protect borrower pickup PINs.
+        await pool(); const id = await fixture('standard', { paymentStatus: 'paid' }); const now = Date.now();
         await action('setup', id, lender, now);
         // Regression: the borrower previously could read the lender's drop-off PIN.
         await assertPrivatePasscode(readers, id, 'lender_dropoff', lender);
@@ -310,7 +310,7 @@ test('size-aware Smart Locker lifecycle against Firestore emulator', async t => 
     });
     await t.test('renewed and recovery codes retain private reads while backend transitions remain authorized', async () => {
       await withPasscodeReaders(async readers => {
-        await pool(); const id = await fixture(); const now = Date.now();
+        await pool(); const id = await fixture('standard', { paymentStatus: 'paid' }); const now = Date.now();
         const initial = await action('setup', id, lender, now - DAY - 1);
         await action('recover', id, lender, now);
         assert.notEqual(await assertPrivatePasscode(readers, id, 'lender_dropoff', lender), initial.passcode);

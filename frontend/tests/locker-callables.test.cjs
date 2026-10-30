@@ -29,7 +29,9 @@ test('built Node callable endpoints validate Auth and complete the real HTTP lif
     for (let n = 1; n <= 4; n++) await db.doc(`lockers/locker_${n}`).set({ status: n === 2 ? 'available' : 'maintenance',
       sizeClass: n === 1 ? 'large' : 'standard', configurationVersion: 2, currentReservationId: null, currentUserUid: null });
     const reservation = { listingId: 'http-item', ownerUid: lender.localId, borrowerUid: borrower.localId,
-      pickupMethod: 'smart_locker', status: 'approved', lockerId: null, lockerFitSnapshot: 'standard' };
+      pickupMethod: 'smart_locker', status: 'approved', lockerId: null, lockerFitSnapshot: 'standard',
+      // Trusted paid fixture for handoff testing; this is not a Stripe transaction.
+      paymentStatus: 'paid', stripePaymentIntentId: 'pi_emulator_fixture' };
     await db.doc(`reservations/${id}`).set(reservation);
     assert.equal((await call('assignLockerAndCreateDropoffPasscode', id)).status, 401);
     assert.equal((await call('assignLockerAndCreateDropoffPasscode', id, borrower.idToken)).status, 403);

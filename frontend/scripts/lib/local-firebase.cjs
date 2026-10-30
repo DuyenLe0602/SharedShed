@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { createRequire } = require('node:module');
+const { parseEnv } = require('node:util');
 const config = require('../../lib/firebase-emulator-config.json');
 const root = path.resolve(__dirname, '../../..');
 const adminRequire = createRequire(path.join(root, 'functions/package.json'));
@@ -18,13 +19,37 @@ function environmentHelpers() {
   });
   return exports;
 }
-function prepareEmulators({ lan = false, ui = false } = {}) {
+function prepareEmulators({ lan = false, ui = false, stripeSandbox = false } = {}) {
+  const localSecrets = path.join(root, 'functions/.secret.local');
+  if (stripeSandbox) {
+    let secrets;
+    try { secrets = parseEnv(fs.readFileSync(localSecrets, 'utf8')); }
+    catch { throw new Error('Stripe Sandbox needs a readable functions/.secret.local. See docs/deposits-dep2.md; no cloud secret lookup is allowed.'); }
+    for (const [name, prefix] of [['STRIPE_SECRET_KEY', 'sk_test_'], ['STRIPE_WEBHOOK_SECRET', 'whsec_']]) {
+      if (!secrets[name]?.startsWith(prefix) || secrets[name].length <= prefix.length) {
+        throw new Error(`Configure ${name} in functions/.secret.local before starting Stripe Sandbox emulators; expected ${prefix} prefix. Secret values are never logged.`);
+      }
+    }
+  }
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'sharedshed-local-firebase-'));
   const staged = path.join(temporary, 'functions'); fs.mkdirSync(staged);
   const result = spawnSync(process.execPath, [path.join(root, 'functions/node_modules/typescript/bin/tsc'), '--project', path.join(root, 'functions/tsconfig.json'), '--outDir', path.join(staged, 'lib')], { cwd: root, stdio: 'inherit' });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error('Functions compilation failed; emulators were not started.');
   fs.copyFileSync(path.join(root, 'functions/package.json'), path.join(staged, 'package.json'));
+  // Never ask Secret Manager for a demo project or silently use production secrets.
+  if (stripeSandbox) {
+    fs.copyFileSync(localSecrets, path.join(staged, '.secret.local'));
+  } else {
+    fs.writeFileSync(path.join(staged, '.secret.local'), 'STRIPE_SECRET_KEY=emulator-stripe-disabled\nSTRIPE_WEBHOOK_SECRET=emulator-webhook-disabled\n');
+  }
+  fs.chmodSync(path.join(staged, '.secret.local'), 0o600);
+  const localEnvironment = path.join(root, 'functions/.env.local');
+  if (stripeSandbox && fs.existsSync(localEnvironment)) {
+    fs.copyFileSync(localEnvironment, path.join(staged, '.env.local'));
+    fs.chmodSync(path.join(staged, '.env.local'), 0o600);
+  }
+
   fs.symlinkSync(path.join(root, 'functions/node_modules'), path.join(staged, 'node_modules'), 'dir');
   for (const name of ['firestore.rules', 'storage.rules']) fs.copyFileSync(path.join(root, name), path.join(temporary, name));
   const host = lan ? '0.0.0.0' : '127.0.0.1';

@@ -1,3 +1,4 @@
+import ReservationPaymentHistory from "@/components/reservations/ReservationPaymentHistory";
 import LockerRecoveryActions from "./LockerRecoveryActions";
 import ReservationReview from "@/components/reviews/ReservationReview";
 import ListingHistoryNotice from "@/components/reservations/ListingHistoryNotice";
@@ -337,6 +338,7 @@ export default function IncomingReservationCard({
 
       <Text style={styles.label}>Payment: {reservation.paymentStatus === "paid" ? "Paid in Stripe Sandbox" : "Awaiting borrower payment"}</Text>
       {describeDeposit(reservation.depositStatus) && <Text style={styles.value}>{describeDeposit(reservation.depositStatus)}</Text>}
+      <ReservationPaymentHistory key={reservation.reservationId} reservationId={reservation.reservationId} role="lender" />
       <View style={styles.priceRow}>
         <View>
           <Text style={styles.label}>

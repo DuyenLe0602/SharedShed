@@ -11,6 +11,7 @@ import { getOrCreateListingConversation } from "@/services/messaging-service";
 import { requestListingDates } from "@/services/reservation-service";
 import type { PickupMethod } from "@/types/reservation";
 import { formatListingPosted } from "@/utils/format-listing-posted";
+import { agreedDeposit } from "@/utils/reservation-pricing";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import {
@@ -290,16 +291,11 @@ export default function ItemDetailsScreen() {
           }
         />
 
-        {listing.deposit !==
-          null && (
-          <InfoRow
-            icon="wallet-outline"
-            label="Deposit"
-            value={`$${listing.deposit.toFixed(
-              2,
-            )}`}
-          />
-        )}
+        <InfoRow
+          icon="wallet-outline"
+          label="Deposit"
+          value={agreedDeposit(listing.deposit)}
+        />
 
         <Section title="About this item">
           <Text

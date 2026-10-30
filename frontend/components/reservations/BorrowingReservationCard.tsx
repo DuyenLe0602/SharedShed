@@ -1,3 +1,4 @@
+import ReservationPaymentHistory from "@/components/reservations/ReservationPaymentHistory";
 import ListingHistoryNotice from "@/components/reservations/ListingHistoryNotice";
 import ReservationReview from "@/components/reviews/ReservationReview";
 import { COLORS } from "@/constants/colors";
@@ -219,7 +220,10 @@ export default function BorrowingReservationCard({
                         <Pressable style={[styles.actionButton, paying && styles.disabledButton]} disabled={paying}
                             onPress={() => void (async () => {
                                 setPaying(true);
-                                try { await payForReservation(reservation.reservationId); }
+                                try {
+                                    const state = await payForReservation(reservation.reservationId);
+                                    if (state === "processing") Alert.alert("Payment being verified", "Stripe confirmation is pending. Do not pay again; this reservation will update after verification.");
+                                }
                                 catch (cause) { Alert.alert("Payment unavailable", cause instanceof Error ? cause.message : "Try again."); }
                                 finally { setPaying(false); }
                             })()}>
@@ -235,6 +239,8 @@ export default function BorrowingReservationCard({
             {reservation.status === "completed" && describeDeposit(reservation.depositStatus) && (
                 <Text style={styles.value}>{describeDeposit(reservation.depositStatus)}</Text>
             )}
+
+            <ReservationPaymentHistory key={reservation.reservationId} reservationId={reservation.reservationId} role="borrower" />
 
             {showPickupLocker && (
                 <View style={styles.lockerSection}>

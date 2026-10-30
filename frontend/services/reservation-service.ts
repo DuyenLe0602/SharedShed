@@ -43,6 +43,7 @@ export function lockerSetupErrorMessage(cause: unknown): string {
     assignment_size_mismatch: "The assigned locker does not match this item’s recorded size. Have the existing handoff checked; it will not be moved automatically.",
     legacy_deadline_review_required: "The original pickup deadline could not be verified. Contact support to recover access safely.",
     legacy_workflow_review_required: "This older locker workflow needs a support review before it can continue.",
+    payment_required: "Stripe must confirm your rental fee and deposit before pickup. Complete payment and wait for confirmation before recovering your pickup code.",
     access_expired: "Locker access has expired. Use access recovery before confirming the handoff.",
     locker_maintenance: "Smart Locker access is temporarily unavailable during maintenance. Your reservation is preserved.",
   };

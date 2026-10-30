@@ -4,11 +4,12 @@ const { seedLocalFirebase, accounts, password } = require('./lib/seed-local-fire
 async function main() {
   const args = process.argv.slice(2), lan = args.includes('--lan');
   const index = args.indexOf('--host'), host = index >= 0 ? args[index + 1] : '127.0.0.1';
-  if ((index >= 0 && !host) || args.some((arg, i) => !['--lan', '--host'].includes(arg) && !(index >= 0 && i === index + 1))) throw new Error('Use --lan --host YOUR_MAC_IP, or no flags for web-only localhost.');
+  if ((index >= 0 && !host) || args.some((arg, i) => !['--lan', '--host', '--stripe-sandbox'].includes(arg) && !(index >= 0 && i === index + 1))) throw new Error('Use --lan --host YOUR_MAC_IP, or no flags for web-only localhost.');
   const helpers = environmentHelpers(); const environment = helpers.resolveFirebaseEnvironment('emulator', host, lan ? 'ios' : 'web');
   if (!lan && host !== '127.0.0.1' && host !== 'localhost') throw new Error('A LAN host also requires --lan.');
-  const staged = prepareEmulators({ lan, ui: true });
+  const staged = prepareEmulators({ lan, ui: true, stripeSandbox: args.includes('--stripe-sandbox') });
   console.log(`LOCAL ONLY: ${config.projectId}; isolated Functions build: ${staged.temporary}`);
+  console.log(args.includes('--stripe-sandbox') ? 'Stripe Sandbox explicitly selected; only test keys are accepted.' : 'Stripe collection is disabled; no Stripe API requests can run.');
   console.log('Current local rules were copied into the isolated project. Restart this command after changing rules or Functions.');
   const child = spawn('firebase', ['emulators:start', '--only', 'auth,functions,firestore,storage', '--project', config.projectId, '--config', staged.configFile], { cwd: staged.temporary, stdio: 'inherit' });
   let exited = false;
