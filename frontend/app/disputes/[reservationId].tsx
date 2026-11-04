@@ -43,6 +43,13 @@ const statusLabels: Record<string, string> = {
   closed: "Closed",
 };
 
+const resolutionLabels: Record<string, string> = {
+  no_action: "No Action Required",
+  full_refund: "Full Refund Recommended",
+  partial_refund: "Partial Refund Recommended",
+  deposit_deduction: "Deposit Deduction Recommended",
+};
+
 export default function ViewDisputeScreen() {
   const { reservationId } = useLocalSearchParams<{
     reservationId: string;
@@ -518,6 +525,40 @@ export default function ViewDisputeScreen() {
           Condition Logs remain associated with the original reservation.
         </Text>
       </View>
+
+      {dispute.status === "resolved" && (
+        <>
+          <Text style={styles.sectionTitle}>Final Dispute Resolution</Text>
+
+          <View style={styles.card}>
+            <Text style={styles.label}>Status</Text>
+            <Text style={styles.statusText}>Resolved</Text>
+
+            <View style={styles.divider} />
+
+            <Text style={styles.label}>Administrator Decision</Text>
+
+            <Text style={styles.value}>
+              {dispute.resolution
+                ? (resolutionLabels[dispute.resolution] ?? dispute.resolution)
+                : "Not specified"}
+            </Text>
+
+            <View style={styles.divider} />
+
+            <Text style={styles.label}>Resolution Notes</Text>
+
+            <Text style={styles.description}>
+              {dispute.resolutionNotes || "No additional resolution notes."}
+            </Text>
+
+            <Text style={styles.note}>
+              Financial resolutions are recommendations only. No refunds or
+              deposit deductions are processed automatically by Shared Shed.
+            </Text>
+          </View>
+        </>
+      )}
 
       <Text style={styles.sectionTitle}>Reservation Information</Text>
 
