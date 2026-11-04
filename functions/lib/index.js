@@ -1,13 +1,30 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.completeLenderDropoff = exports.assignLockerAndCreateDropoffPasscode = void 0;
+exports.resolveAdminDispute = exports.listAdminDisputes = exports.completeLenderDropoff = exports.assignLockerAndCreateDropoffPasscode = exports.manageListing = void 0;
 const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
 const logger_1 = require("firebase-functions/logger");
 const https_1 = require("firebase-functions/v2/https");
 const locker_setup_1 = require("./locker-setup");
+const listing_management_1 = require("./listing-management");
+const storage_1 = require("firebase-admin/storage");
 (0, app_1.initializeApp)();
 const db = (0, firestore_1.getFirestore)();
+exports.manageListing = (0, https_1.onCall)(async (request) => {
+    if (!request.auth)
+        throw new https_1.HttpsError("unauthenticated", "Please sign in.");
+    try {
+        return await (0, listing_management_1.manageOwnerListing)(db, request.auth.uid, request.data ?? {}, (0, storage_1.getStorage)().bucket().name);
+    }
+    catch (cause) {
+        if (cause instanceof https_1.HttpsError)
+            throw cause;
+        (0, logger_1.error)("Listing management failed", {
+            errorCode: typeof cause === "object" && cause !== null && "code" in cause ? cause.code : "unknown",
+        });
+        throw new https_1.HttpsError("unavailable", "Listing management is temporarily unavailable.");
+    }
+});
 async function runLockerAction(request, stage) {
     if (!request.auth)
         throw new https_1.HttpsError("unauthenticated", "You must be signed in.");
@@ -37,4 +54,7 @@ exports.completeLenderDropoff = (0, https_1.onCall)(async (request) => {
         status: "ready_for_pickup", borrowerPasscodeCreated: true,
     };
 });
+var admin_disputes_1 = require("./admin-disputes");
+Object.defineProperty(exports, "listAdminDisputes", { enumerable: true, get: function () { return admin_disputes_1.listAdminDisputes; } });
+Object.defineProperty(exports, "resolveAdminDispute", { enumerable: true, get: function () { return admin_disputes_1.resolveAdminDispute; } });
 //# sourceMappingURL=index.js.map

@@ -51,3 +51,8 @@ export const completeLenderDropoff = onCall(async request => {
     status: "ready_for_pickup", borrowerPasscodeCreated: true,
   };
 });
+
+export {
+  listAdminDisputes,
+  resolveAdminDispute,
+} from "./admin-disputes";
