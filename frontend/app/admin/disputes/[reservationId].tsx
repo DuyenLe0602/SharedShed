@@ -5,6 +5,8 @@ import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { httpsCallable } from "firebase/functions";
 import { useEffect, useState } from "react";
+import { getConditionLog } from "@/services/condition-logs-service";
+import type { ConditionLog } from "@/types/condition-logs";
 import {
   ActivityIndicator,
   Alert,
@@ -75,6 +77,10 @@ export default function AdminDisputeReview() {
   const [responsePhotos, setResponsePhotos] = useState<string[]>([]);
   const [photosLoading, setPhotosLoading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [initialLog, setInitialLog] = useState<ConditionLog | null>(null);
+  const [returnLog, setReturnLog] = useState<ConditionLog | null>(null);
+  const [logsLoading, setLogsLoading] = useState(true);
+  const [logsError, setLogsError] = useState<string | null>(null);
 
   async function loadDispute() {
     setLoading(true);
@@ -209,6 +215,56 @@ export default function AdminDisputeReview() {
     };
   }, [dispute]);
 
+  useEffect(() => {
+    if (!reservationId) {
+      setLogsLoading(false);
+      return;
+    }
+
+    let active = true;
+
+    async function loadConditionLogs() {
+      setLogsLoading(true);
+      setLogsError(null);
+      setInitialLog(null);
+      setReturnLog(null);
+
+      const results = await Promise.allSettled([
+        getConditionLog(reservationId, "before_handoff"),
+        getConditionLog(reservationId, "before_return"),
+      ]);
+
+      if (!active) return;
+
+      const [initialResult, returnResult] = results;
+
+      if (initialResult.status === "fulfilled") {
+        setInitialLog(initialResult.value);
+      }
+
+      if (returnResult.status === "fulfilled") {
+        setReturnLog(returnResult.value);
+      }
+
+      if (
+        initialResult.status === "rejected" ||
+        returnResult.status === "rejected"
+      ) {
+        setLogsError(
+          "Some condition logs could not be loaded. Check administrator permissions.",
+        );
+      }
+
+      setLogsLoading(false);
+    }
+
+    void loadConditionLogs();
+
+    return () => {
+      active = false;
+    };
+  }, [reservationId]);
+
   if (loading) {
     return (
       <View style={styles.center}>
@@ -307,6 +363,33 @@ export default function AdminDisputeReview() {
         {photoError && <Text style={styles.subtitle}>{photoError}</Text>}
       </View>
 
+      <Text style={styles.sectionTitle}>Condition Log Evidence</Text>
+
+      {logsLoading ? (
+        <View style={styles.card}>
+          <ActivityIndicator color={COLORS.sharedBlue} />
+          <Text style={styles.subtitle}>Loading condition logs...</Text>
+        </View>
+      ) : (
+        <>
+          {logsError && (
+            <View style={styles.card}>
+              <Text style={styles.subtitle}>{logsError}</Text>
+            </View>
+          )}
+
+          <AdminConditionLogCard
+            title="Before Handoff — Lender"
+            log={initialLog}
+          />
+
+          <AdminConditionLogCard
+            title="Before Return — Borrower"
+            log={returnLog}
+          />
+        </>
+      )}
+
       {dispute.status === "resolved" ? (
         <>
           <Text style={styles.sectionTitle}>Final Decision</Text>
@@ -385,6 +468,54 @@ export default function AdminDisputeReview() {
         <Text style={styles.buttonText}>Go Back</Text>
       </Pressable>
     </ScrollView>
+  );
+}
+
+function AdminConditionLogCard({
+  title,
+  log,
+}: {
+  title: string;
+  log: ConditionLog | null;
+}) {
+  return (
+    <View style={styles.card}>
+      <Text style={styles.label}>{title}</Text>
+
+      {!log ? (
+        <Text style={styles.subtitle}>No condition log available.</Text>
+      ) : (
+        <>
+          <Text style={styles.value}>Condition: {log.condition}</Text>
+
+          <Text style={styles.label}>Notes</Text>
+          <Text style={styles.description}>
+            {log.notes?.trim() || "No additional notes."}
+          </Text>
+
+          <Text style={styles.label}>Submitted By</Text>
+          <Text style={styles.description} selectable>
+            {log.createdByUid}
+          </Text>
+
+          <Text style={styles.label}>
+            Condition Photos ({log.photos.length})
+          </Text>
+
+          <View style={styles.photoGrid}>
+            {log.photos.map((photo, index) => (
+              <Image
+                key={`${title}-${index}`}
+                source={{ uri: photo.imageUrl }}
+                style={styles.photo}
+                contentFit="contain"
+                cachePolicy="none"
+              />
+            ))}
+          </View>
+        </>
+      )}
+    </View>
   );
 }
 
