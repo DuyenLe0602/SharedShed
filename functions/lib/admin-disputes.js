@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.resolveAdminDispute = exports.listAdminDisputes = void 0;
+exports.getAdminDispute = exports.resolveAdminDispute = exports.listAdminDisputes = void 0;
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const resolutionOptions = [
@@ -80,6 +80,10 @@ exports.resolveAdminDispute = (0, https_1.onCall)(async (request) => {
             throw new https_1.HttpsError("not-found", "This dispute does not exist.");
         }
         const dispute = snapshot.data();
+        if (dispute?.lenderUid === request.auth.uid ||
+            dispute?.borrowerUid === request.auth.uid) {
+            throw new https_1.HttpsError("permission-denied", "You cannot resolve a dispute involving your own account.");
+        }
         if (dispute?.status !== "under_review") {
             throw new https_1.HttpsError("failed-precondition", "This dispute is not awaiting administrator review.");
         }
@@ -96,6 +100,46 @@ exports.resolveAdminDispute = (0, https_1.onCall)(async (request) => {
         success: true,
         disputeId,
         status: "resolved",
+    };
+});
+/**
+ * Retrieve the complete details of one dispute
+ * for administrator review.
+ */
+exports.getAdminDispute = (0, https_1.onCall)(async (request) => {
+    requireAdmin(request.auth);
+    const disputeId = request.data?.disputeId;
+    if (typeof disputeId !== "string" ||
+        !disputeId.trim() ||
+        disputeId.includes("/")) {
+        throw new https_1.HttpsError("invalid-argument", "A valid dispute ID is required.");
+    }
+    const snapshot = await (0, firestore_1.getFirestore)()
+        .collection("disputes")
+        .doc(disputeId)
+        .get();
+    if (!snapshot.exists) {
+        throw new https_1.HttpsError("not-found", "This dispute does not exist.");
+    }
+    const data = snapshot.data();
+    return {
+        dispute: {
+            disputeId: snapshot.id,
+            reservationId: data.reservationId,
+            listingId: data.listingId,
+            lenderUid: data.lenderUid,
+            borrowerUid: data.borrowerUid,
+            createdByUid: data.createdByUid,
+            reason: data.reason,
+            description: data.description,
+            status: data.status,
+            evidencePaths: data.evidencePaths ?? [],
+            response: data.response ?? null,
+            responseEvidenceUrls: data.responseEvidenceUrls ?? [],
+            reviewedByUid: data.reviewedByUid ?? null,
+            resolution: data.resolution ?? null,
+            resolutionNotes: data.resolutionNotes ?? null,
+        },
     };
 });
 //# sourceMappingURL=admin-disputes.js.map

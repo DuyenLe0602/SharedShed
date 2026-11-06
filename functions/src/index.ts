@@ -54,5 +54,6 @@ export const completeLenderDropoff = onCall(async request => {
 
 export {
   listAdminDisputes,
+  getAdminDispute,
   resolveAdminDispute,
 } from "./admin-disputes";

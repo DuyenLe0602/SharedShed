@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.resolveAdminDispute = exports.listAdminDisputes = exports.completeLenderDropoff = exports.assignLockerAndCreateDropoffPasscode = exports.manageListing = void 0;
+exports.resolveAdminDispute = exports.getAdminDispute = exports.listAdminDisputes = exports.completeLenderDropoff = exports.assignLockerAndCreateDropoffPasscode = exports.manageListing = void 0;
 const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
 const logger_1 = require("firebase-functions/logger");
@@ -56,5 +56,6 @@ exports.completeLenderDropoff = (0, https_1.onCall)(async (request) => {
 });
 var admin_disputes_1 = require("./admin-disputes");
 Object.defineProperty(exports, "listAdminDisputes", { enumerable: true, get: function () { return admin_disputes_1.listAdminDisputes; } });
+Object.defineProperty(exports, "getAdminDispute", { enumerable: true, get: function () { return admin_disputes_1.getAdminDispute; } });
 Object.defineProperty(exports, "resolveAdminDispute", { enumerable: true, get: function () { return admin_disputes_1.resolveAdminDispute; } });
 //# sourceMappingURL=index.js.map
