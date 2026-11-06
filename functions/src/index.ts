@@ -6,6 +6,10 @@ import { lockerAction, processDueLockerWorkflows, type LockerAction } from "./lo
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { manageOwnerListing } from "./listing-management";
 import { getStorage } from "firebase-admin/storage";
+import { setGlobalOptions } from "firebase-functions/v2";
+
+// Keep existing runtime/IAM settings during this targeted migration.
+setGlobalOptions({ region: "us-central1", preserveExternalChanges: true });
 
 initializeApp();
 const db = getFirestore();
@@ -54,7 +58,7 @@ export const completeBorrowerPickup = onCall(request => runLockerAction(request,
 export const startBorrowerReturn = onCall(request => runLockerAction(request, "startReturn"));
 export const completeBorrowerReturn = onCall(request => runLockerAction(request, "return"));
 export const completeLenderRetrieval = onCall(request => runLockerAction(request, "retrieval"));
-export const recoverLockerAccess = onCall(request => runLockerAction(request, "recover"));
+export const recoverLockerAccess = onCall({ maxInstances: 20 }, request => runLockerAction(request, "recover"));
 
 // Preserve the deployed job identity, replacing its calendar-date writer. The
 // default-off configuration must be enabled only after every handler is upgraded.

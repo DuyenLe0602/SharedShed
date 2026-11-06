@@ -42,10 +42,17 @@ export default function BorrowingReservationCard({
                 : null
         : null;
     const {
-        passcode: activePasscode,
+        passcode,
         loading: loadingPasscode,
         error: passcodeError,
-    } = useActivePasscode(reservation.reservationId, borrowerPurpose, recoveryConnection);
+    } = useActivePasscode(reservation.reservationId, borrowerPurpose, recoveryConnection,
+        borrowerPurpose === "borrower_pickup" ? reservation.lockerId ?? null : undefined);
+    // Recheck against this render's reservation, even while listeners catch up.
+    const activePasscode = borrowerPurpose === "borrower_pickup" && passcode
+        && (!/^locker_[1-4]$/.test(reservation.lockerId ?? "") || passcode.lockerId !== reservation.lockerId
+            || passcode.reservationId !== reservation.reservationId
+            || passcode.userUid !== reservation.borrowerUid || passcode.purpose !== borrowerPurpose)
+        ? null : passcode;
 
     const [confirmingPickup, setConfirmingPickup] =
         useState(false);
@@ -61,6 +68,7 @@ export default function BorrowingReservationCard({
      * item from the Smart Locker.
      */
     const handleConfirmPickup = async () => {
+        if (!activePasscode) return;
         setConfirmingPickup(true);
 
         try {
@@ -252,9 +260,14 @@ export default function BorrowingReservationCard({
                         </>
                     ) : (
                         <Text style={styles.passcodeUnavailable}>
-                            {passcodeError ?? "Pickup access is unavailable or expired. Recover access to check the final pickup window."}
+                            {passcodeError ?? "Pickup access could not be verified. Refresh locker access, then recover access if needed. Do not use an older code."}
                         </Text>
                     )}
+
+                    {!loadingPasscode && !activePasscode && <Pressable
+                        accessibilityRole="button" onPress={() => setRecoveryConnection(value => value + 1)}>
+                        <Text style={styles.passcodeUnavailable}>Refresh locker access</Text>
+                    </Pressable>}
 
                     <Pressable
                         style={[

@@ -9,7 +9,7 @@ type PasscodeSnapshot = {
 };
 
 function createPasscodeStore(connection: {
-  reservationId: string; purpose: PasscodePurpose | null; reconnectKey: number;
+  reservationId: string; purpose: PasscodePurpose | null; reconnectKey: number; expectedLockerId?: string | null;
 }) {
   const { reservationId, purpose } = connection;
   let snapshot: PasscodeSnapshot = {
@@ -41,6 +41,7 @@ function createPasscodeStore(connection: {
             notify();
           },
           onError,
+          connection.expectedLockerId,
         );
       } catch {
         onError();
@@ -55,10 +56,11 @@ export function useActivePasscode(
   reservationId: string,
   purpose: PasscodePurpose | null,
   reconnectKey = 0,
+  expectedLockerId?: string | null,
 ) {
   const store = useMemo(
-    () => createPasscodeStore({ reservationId, purpose, reconnectKey }),
-    [reservationId, purpose, reconnectKey],
+    () => createPasscodeStore({ reservationId, purpose, reconnectKey, expectedLockerId }),
+    [reservationId, purpose, reconnectKey, expectedLockerId],
   );
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 }
