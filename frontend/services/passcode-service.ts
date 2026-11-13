@@ -19,6 +19,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  type QuerySnapshot,
   type Unsubscribe,
 } from "firebase/firestore";
 
@@ -237,10 +238,20 @@ export async function getActivePasscodeForPurpose(
   return selectUsablePasscode(snapshot.docs.map(item => ({ ...item.data(), passcodeId: item.id }) as Passcode));
 }
 
-function selectUsablePasscode(codes: Passcode[]): Passcode | null {
+function passcodeTime(value: Passcode["validFrom"] | undefined): number {
+  return typeof value?.toMillis === "function" ? value.toMillis() : NaN;
+}
+
+function selectUsablePasscode(codes: Passcode[], expectedLockerId?: string | null): Passcode | null {
+  // Pickup access must be unambiguous; never choose a "best" code from conflicts.
+  if (expectedLockerId !== undefined && (codes.length !== 1
+    || !/^locker_[1-4]$/.test(expectedLockerId ?? "")
+    || codes[0].lockerId !== expectedLockerId || codes[0].status !== "active"
+    || codes[0].usedAt !== null || !/^\d{6}$/.test(codes[0].code)
+    || codes[0].code !== codes[0].passcodeId)) return null;
   const now = Date.now();
-  return codes.filter(code => code.validFrom?.toMillis() <= now && code.expiresAt?.toMillis() > now)
-    .sort((a, b) => b.validFrom.toMillis() - a.validFrom.toMillis() || a.passcodeId.localeCompare(b.passcodeId))[0] ?? null;
+  return codes.filter(code => passcodeTime(code.validFrom) <= now && passcodeTime(code.expiresAt) > now)
+    .sort((a, b) => passcodeTime(b.validFrom) - passcodeTime(a.validFrom) || a.passcodeId.localeCompare(b.passcodeId))[0] ?? null;
 }
 
 /** Retire the displayed code at expiration even when Firestore has not changed its status. */
@@ -249,28 +260,31 @@ export function subscribeToActivePasscodeForPurpose(
   purpose: PasscodePurpose,
   onData: (passcode: Passcode | null) => void,
   onError: (error: Error) => void,
+  expectedLockerId?: string | null,
 ): Unsubscribe {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
-  const stop = onSnapshot(
-    activePasscodeQuery(reservationId, purpose),
-    (snapshot) => {
-      const codes = snapshot.docs.map(item => ({ ...item.data(), passcodeId: item.id }) as Passcode);
-      const refresh = () => {
-        if (stopped) return;
-        clearTimeout(timer);
-        onData(selectUsablePasscode(codes));
-        // A consumer may unsubscribe while processing the new code.
-        if (stopped) return;
-        const now = Date.now();
-        const boundaries = codes.flatMap(code => [code.validFrom?.toMillis(), code.expiresAt?.toMillis()])
-          .filter(time => Number.isFinite(time) && time > now);
-        if (boundaries.length) timer = setTimeout(refresh, Math.min(Math.min(...boundaries) - now, 2147483647));
-      };
-      refresh();
-    },
-    (cause) => { clearTimeout(timer); onError(cause); },
-  );
+  const accessQuery = activePasscodeQuery(reservationId, purpose);
+  const receive = (snapshot: QuerySnapshot) => {
+    const verified = expectedLockerId === undefined
+      || (snapshot.metadata.fromCache === false && snapshot.metadata.hasPendingWrites === false);
+    const codes = snapshot.docs.map(item => ({ ...item.data(), passcodeId: item.id }) as Passcode);
+    const refresh = () => {
+      if (stopped) return;
+      clearTimeout(timer);
+      onData(verified ? selectUsablePasscode(codes, expectedLockerId) : null);
+      // A consumer may unsubscribe while processing the new code.
+      if (stopped) return;
+      const now = Date.now();
+      const boundaries = codes.flatMap(code => [passcodeTime(code.validFrom), passcodeTime(code.expiresAt)])
+        .filter(time => Number.isFinite(time) && time > now);
+      if (boundaries.length) timer = setTimeout(refresh, Math.min(Math.min(...boundaries) - now, 2147483647));
+    };
+    refresh();
+  };
+  const fail = (cause: Error) => { clearTimeout(timer); onError(cause); };
+  const stop = expectedLockerId === undefined ? onSnapshot(accessQuery, receive, fail)
+    : onSnapshot(accessQuery, { includeMetadataChanges: true }, receive, fail);
   return () => { stopped = true; clearTimeout(timer); stop(); };
 }
 

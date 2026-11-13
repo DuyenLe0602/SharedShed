@@ -13,7 +13,8 @@ const { execFileSync } = require("node:child_process");
 for (const variable of ["FIRESTORE_EMULATOR_HOST", "STORAGE_EMULATOR_HOST"]) {
   assert.match((process.env[variable] ?? "").replace(/^http:\/\//, ""), /^(127\.0\.0\.1|localhost):\d+$/, "Local emulators are required.");
 }
-const projectId = "demo-sharedshed-deferred", bucket = `${projectId}.firebasestorage.app`;
+const projectId = process.env.SHAREDSHED_TEST_PROJECT ?? "demo-sharedshed-deferred", bucket = `${projectId}.firebasestorage.app`;
+assert(projectId.startsWith("demo-"), "Only an isolated demo project is permitted.");
 const prefix = `listing-test-${Date.now()}`;
 const owner = `${prefix}-owner`, borrower = `${prefix}-borrower`, stranger = `${prefix}-stranger`;
 const adminRequire = createRequire(path.resolve(__dirname, "../../functions/package.json"));
@@ -137,13 +138,23 @@ test("Listing owner management and historical safety", async t => {
     await t.test("racing fit edits and requests save the fit observed by the reservation transaction", async () => {
       const key = await listing("racing-fit");
       await act(key, "edit", { details: details(await row(key), { lockerFit: "standard" }) });
-      const [rid] = await Promise.all([
+      const [request, edit] = await Promise.allSettled([
         service(borrower, "reservation-service.ts").requestListingDates(key, "2026-12-20", "2026-12-21", "smart_locker"),
         act(key, "edit", { details: details(await row(key), { lockerFit: "large" }) }),
       ]);
+      assert.equal(request.status, "fulfilled", "The request must preserve its transaction snapshot.");
+      const rid = request.value;
       const reservation = await read(`reservations/${rid}`);
       assert(["standard", "large"].includes(reservation.lockerFitSnapshot));
       assert.equal(reservation.lockerFitSnapshot, reservation.listingSnapshot.lockerFit);
+      if (edit.status === "rejected") {
+        // Emulator contention can close the server transaction while its query
+        // is running. The client must reload before retrying, never reuse a stale
+        // version or modify the already-created reservation's agreed fit.
+        assert(["aborted", "unavailable"].includes(edit.reason.code));
+        await act(key, "edit", { details: details(await row(key), { lockerFit: "large" }) });
+        assert.deepEqual(await read(`reservations/${rid}`), reservation);
+      }
       assert.equal((await row(key)).lockerFit, "large");
     });
     await t.test("security rules reject forged fit snapshots and client-created locker notifications", async () => {

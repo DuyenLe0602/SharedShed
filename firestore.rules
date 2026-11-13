@@ -688,6 +688,264 @@ service cloud.firestore {
     }
 
 
+
+
+    // =========================================================
+    // DISPUTES
+    // =========================================================
+
+    function validDisputeReason(reason) {
+      return reason in [
+        'item_damaged',
+        'item_not_working',
+        'missing_parts',
+        'item_not_received',
+        'item_not_returned',
+        'other'
+      ];
+    }
+
+    function validDisputeReservation(data) {
+      let reservation = get(
+        /databases/$(database)/documents/reservations/$(data.reservationId)
+      ).data;
+
+      return data.listingId == reservation.listingId
+        && data.lenderUid == reservation.ownerUid
+        && data.borrowerUid == reservation.borrowerUid
+        && (
+          reservation.status in [
+            'checked_out',
+            'ready_to_return',
+            'ready_for_retrieval',
+            'completed'
+          ]
+          || (
+            reservation.status == 'ready_for_pickup'
+            && reservation.pickupMethod == 'smart_locker'
+          )
+        );
+    }
+
+    function validDisputeEvidence(paths, reservationId) {
+      let prefix =
+        'dispute-evidence/' +
+        reservationId + '/' +
+        request.auth.uid + '/';
+
+      return paths is list
+        && paths.size() <= 5
+        && paths.toSet().size() == paths.size()
+
+        && (
+          paths.size() < 1 ||
+          (
+            paths[0] is string &&
+            paths[0].matches('^' + prefix + '[A-Za-z0-9_-]+[.]jpg$')
+          )
+        )
+
+        && (
+          paths.size() < 2 ||
+          (
+            paths[1] is string &&
+            paths[1].matches('^' + prefix + '[A-Za-z0-9_-]+[.]jpg$')
+          )
+        )
+
+        && (
+          paths.size() < 3 ||
+          (
+            paths[2] is string &&
+            paths[2].matches('^' + prefix + '[A-Za-z0-9_-]+[.]jpg$')
+          )
+        )
+
+        && (
+          paths.size() < 4 ||
+          (
+            paths[3] is string &&
+            paths[3].matches('^' + prefix + '[A-Za-z0-9_-]+[.]jpg$')
+          )
+        )
+
+        && (
+          paths.size() < 5 ||
+          (
+            paths[4] is string &&
+            paths[4].matches('^' + prefix + '[A-Za-z0-9_-]+[.]jpg$')
+          )
+        );
+    }
+
+    match /disputes/{disputeId} {
+
+      // Only participants of the reservation
+      // can retrieve its dispute.
+      // Also allows checking when no dispute exists yet.
+      allow get: if isReservationParticipant(disputeId);
+
+      // Allow participants to query their disputes
+      // when the query is appropriately scoped.
+      allow list: if request.auth != null
+        && request.auth.uid in [
+          resource.data.lenderUid,
+          resource.data.borrowerUid
+        ];
+
+      // Only one dispute can be created per reservation.
+      // The dispute document ID must equal the reservation ID.
+      allow create: if request.auth != null
+
+        && request.resource.data.keys().hasAll([
+          'disputeId',
+          'reservationId',
+          'listingId',
+          'lenderUid',
+          'borrowerUid',
+          'createdByUid',
+          'reason',
+          'description',
+          'status',
+          'evidencePaths',
+          'response',
+          'responseEvidenceUrls',
+          'reviewedByUid',
+          'resolution',
+          'resolutionNotes',
+          'createdAt',
+          'updatedAt',
+          'resolvedAt'
+        ])
+
+        && request.resource.data.keys().hasOnly([
+          'disputeId',
+          'reservationId',
+          'listingId',
+          'lenderUid',
+          'borrowerUid',
+          'createdByUid',
+          'reason',
+          'description',
+          'status',
+          'evidencePaths',
+          'response',
+          'responseEvidenceUrls',
+          'reviewedByUid',
+          'resolution',
+          'resolutionNotes',
+          'createdAt',
+          'updatedAt',
+          'resolvedAt'
+        ])
+
+        // IDs must match the reservation.
+        && disputeId == request.resource.data.reservationId
+        && request.resource.data.disputeId == disputeId
+
+        && request.resource.data.reservationId is string
+
+        && exists(
+          /databases/$(database)/documents/reservations/$(disputeId)
+        )
+
+        // Only a reservation participant can create a dispute.
+        && request.resource.data.createdByUid == request.auth.uid
+
+        && request.auth.uid in [
+          request.resource.data.lenderUid,
+          request.resource.data.borrowerUid
+        ]
+
+        && validDisputeReservation(request.resource.data)
+
+        // Validate the reason and description.
+        && validDisputeReason(request.resource.data.reason)
+
+        && request.resource.data.description is string
+        && request.resource.data.description.size() >= 10
+        && request.resource.data.description.size() <= 2000
+
+        // New disputes must start as open.
+        && request.resource.data.status == 'open'
+
+        // Evidence must use valid Storage paths.
+        // Maximum of five unique JPEG photo paths.
+        && validDisputeEvidence(
+          request.resource.data.evidencePaths,
+          disputeId
+        )
+
+        // Responses will be implemented later.
+        && request.resource.data.response == null
+        && request.resource.data.responseEvidenceUrls == []
+
+        // Users cannot assign administrator decisions.
+        && request.resource.data.reviewedByUid == null
+        && request.resource.data.resolution == null
+        && request.resource.data.resolutionNotes == null
+        && request.resource.data.resolvedAt == null
+
+        // Timestamps must be generated by the server.
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+
+// Only the other participant may submit one response.
+allow update: if request.auth != null
+
+  // Both participants may view, but only the person
+  // who did not create the dispute can respond.
+  && request.auth.uid in [
+    resource.data.lenderUid,
+    resource.data.borrowerUid
+  ]
+
+  && request.auth.uid != resource.data.createdByUid
+
+  // Only open disputes without a response.
+  && resource.data.status == 'open'
+  && resource.data.response == null
+
+  // The update may only change these four fields.
+  && request.resource.data.diff(resource.data)
+    .affectedKeys().hasOnly([
+      'response',
+      'responseEvidenceUrls',
+      'status',
+      'updatedAt'
+    ])
+
+  // Require a complete response submission.
+  && request.resource.data.diff(resource.data)
+    .affectedKeys().hasAll([
+      'response',
+      'status',
+      'updatedAt'
+    ])
+
+  // Validate response content.
+  && request.resource.data.response is string
+  && request.resource.data.response.size() >= 10
+  && request.resource.data.response.size() <= 2000
+
+  // Validate the respondent's evidence.
+  && validDisputeEvidence(
+    request.resource.data.responseEvidenceUrls,
+    disputeId
+  )
+
+  // After responding, the dispute goes to review.
+  && request.resource.data.status == 'under_review'
+
+  && request.resource.data.updatedAt == request.time;
+
+// Participants cannot delete disputes.
+allow delete: if false;
+
+    }
+
+
     // =========================================================
     // RESERVATIONS
     // =========================================================
@@ -840,8 +1098,7 @@ service cloud.firestore {
               // Owner confirms borrower pickup.
               (
                 resource.data.pickupMethod == 'in_person'
-                &&
-                resource.data.status ==
+                && resource.data.status ==
                   'approved'
 
                 && request.resource.data.status ==
@@ -853,8 +1110,7 @@ service cloud.firestore {
               // Owner confirms final locker retrieval.
               (
                 resource.data.pickupMethod == 'in_person'
-                &&
-                resource.data.status ==
+                && resource.data.status ==
                   'ready_to_return'
 
                 && request.resource.data.status ==
@@ -888,7 +1144,13 @@ service cloud.firestore {
 
       // Retain deployed condition-report access alongside listing management.
       match /conditionLogs/{stage} {
-        allow read: if isReservationParticipant(reservationId);
+
+allow read: if isReservationParticipant(reservationId)
+  || (
+    request.auth != null
+    && request.auth.token.admin == true
+  );
+
 
         allow create: if isReservationParticipant(reservationId)
           && request.resource.data.keys().hasOnly([
@@ -961,12 +1223,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Code pointers and rollout controls are backend-only. Public reservation
-    // recovery flags contain no credentials and cannot be written by clients.
-    match /lockerWorkflows/{reservationId} {
+    // Rollout controls and workflow pointers are backend-only.
+    match /lockerConfiguration/{configurationId} {
       allow read, write: if false;
     }
-    match /lockerConfiguration/{configurationId} {
+    match /lockerWorkflows/{reservationId} {
       allow read, write: if false;
     }
     match /pickupWorkflows/{reservationId} {
@@ -975,7 +1236,7 @@ service cloud.firestore {
 
     match /passcodes/{passcodeId} {
 
-      // Each participant may read only passcodes assigned to them.
+      // Only the assigned participant may read a reservation's stage code.
       allow read: if request.auth != null
         && resource.data.userUid == request.auth.uid
         && isReservationParticipant(

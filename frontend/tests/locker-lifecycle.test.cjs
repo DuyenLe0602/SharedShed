@@ -1,4 +1,3 @@
-/* global __dirname */
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { randomUUID } = require('node:crypto');
@@ -8,7 +7,8 @@ const { getFirestore, Timestamp } = adminRequire('firebase-admin/firestore');
 const F = require('firebase/firestore');
 const clientSDK = require('firebase/app');
 assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
-const projectId = 'demo-sharedshed-deferred';
+const projectId = process.env.SHAREDSHED_TEST_PROJECT ?? 'demo-sharedshed-deferred';
+assert(projectId.startsWith('demo-'), 'Only an isolated demo project is permitted.');
 const app = initializeApp({ projectId }, 'locker-lifecycle-tests');
 const db = getFirestore(app);
 const { functions, lifecycle } = loadLockerBackend(db, app);
