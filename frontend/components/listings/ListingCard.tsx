@@ -21,52 +21,54 @@ export default function ListingCard({
   onPress: () => void;
 }) {
   return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.card,
-        pressed && styles.pressed,
-      ]}
-      accessibilityRole="button"
-      accessibilityLabel={`View ${listing.title}`}
-    >
-      <Image
-        source={{ uri: listing.imageUrls[0] }}
-        style={styles.image}
-        contentFit="cover"
-        transition={150}
-      />
+    <View style={styles.card}>
+      <Pressable
+        onPress={onPress}
+        style={({ pressed }) => pressed && styles.pressed}
+        accessibilityRole="button"
+        accessibilityLabel={`View ${listing.title}`}
+      >
+        <Image
+          source={{ uri: listing.imageUrls[0] }}
+          style={styles.image}
+          contentFit="cover"
+          transition={150}
+        />
 
-      <View style={styles.body}>
-        <View style={styles.top}>
-          <Text
-            style={styles.title}
-            numberOfLines={1}
-          >
-            {listing.title}
-          </Text>
-
-          <Text style={styles.price}>
-            ${listing.ratePerDay.toFixed(2)}
-            <Text style={styles.perDay}>
-              /day
+        <View style={[styles.body, styles.primaryBody]}>
+          <View style={styles.top}>
+            <Text
+              style={styles.title}
+              numberOfLines={1}
+            >
+              {listing.title}
             </Text>
+
+            <Text style={styles.price}>
+              ${listing.ratePerDay.toFixed(2)}
+              <Text style={styles.perDay}>
+                /day
+              </Text>
+            </Text>
+          </View>
+
+          <Text style={styles.condition}>
+            {listing.condition} ·{" "}
+            {listingCategoryLabel(
+              listing.category,
+            )}
           </Text>
+
+          <Text style={styles.posted}>
+            {formatListingPosted(
+              listing.createdAt,
+            )}
+          </Text>
+
         </View>
-
-        <Text style={styles.condition}>
-          {listing.condition} ·{" "}
-          {listingCategoryLabel(
-            listing.category,
-          )}
-        </Text>
-
-        <Text style={styles.posted}>
-          {formatListingPosted(
-            listing.createdAt,
-          )}
-        </Text>
-
+      </Pressable>
+      {/* Keep the profile/review action outside the listing button on web. */}
+      <View style={[styles.body, styles.footer]}>
         <View style={styles.owner}>
           <ProfileAvatar
             photoURL={
@@ -105,7 +107,7 @@ export default function ListingCard({
           </Text>
         </View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -134,6 +136,14 @@ const styles = StyleSheet.create({
 
   body: {
     padding: 15,
+  },
+
+  primaryBody: {
+    paddingBottom: 0,
+  },
+
+  footer: {
+    paddingTop: 0,
   },
 
   top: {
