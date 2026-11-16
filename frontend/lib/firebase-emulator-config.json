@@ -1,5 +1,16 @@
 {
-  "projectId": "demo-sharedshed-local",
-  "storageBucket": "demo-sharedshed-local.appspot.com",
-  "ports": { "auth": 9098, "firestore": 8187, "storage": 9299, "functions": 5003, "hub": 4400, "ui": 4000 }
+  "projectId": "demo-sharedshed-terms",
+  "storageBucket": "demo-sharedshed-terms.appspot.com",
+  "ports": {
+    "auth": 18098,
+    "firestore": 18187,
+    "storage": 19299,
+    "functions": 15003,
+    "hub": 14400,
+    "ui": 14000,
+    "eventarc": 19300,
+    "tasks": 19499,
+    "logging": 14500,
+    "firestoreWebsocket": 19150
+  }
 }

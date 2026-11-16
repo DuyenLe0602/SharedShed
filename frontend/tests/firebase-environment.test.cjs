@@ -21,10 +21,10 @@ test('production remains default; typo, public host, mixed mode and native loopb
 function responses(fail) {
   return async (url, init) => {
     assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\//);
-    if (url.includes(':4400')) return { status: 200, json: async () => Object.fromEntries(['auth', 'firestore', 'storage', 'functions'].map(name => [name, { port: configuration.ports[name] }])) };
+    if (url.includes(`:${configuration.ports.hub}`)) return { status: 200, json: async () => Object.fromEntries(['auth', 'firestore', 'storage', 'functions'].map(name => [name, { port: configuration.ports[name] }])) };
     if (fail && url.includes(`:${configuration.ports[fail]}`)) throw new Error('offline');
-    const status = url.includes(':9098') ? 200 : url.includes(':5003') ? 401 : 403;
-    if (url.includes(':5003')) { assert.equal(init.headers.Authorization, undefined); assert.equal(init.method, 'POST'); }
+    const status = url.includes(`:${configuration.ports.auth}`) ? 200 : url.includes(`:${configuration.ports.functions}`) ? 401 : 403;
+    if (url.includes(`:${configuration.ports.functions}`)) { assert.equal(init.headers.Authorization, undefined); assert.equal(init.method, 'POST'); }
     return { status, json: async () => ({}) };
   };
 }
@@ -41,6 +41,7 @@ function bootstrap(mode, host, platform = 'web', existingProject) {
   const code = ts.transpileModule(fs.readFileSync(path.resolve(__dirname, '../lib/firebase.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
   const context = { exports, process: { env: { EXPO_PUBLIC_FIREBASE_MODE: mode, EXPO_PUBLIC_FIREBASE_EMULATOR_HOST: host } }, console: { info() {} },
     require(name) {
+      if (name === './firebase-auth') return { getFirebaseAuth: (...args) => { calls.push(['getAuth', ...args.slice(1)]); return { app }; } };
       if (name === './firebase-environment') return { resolveFirebaseEnvironment: resolve };
       if (name === 'react-native') return { Platform: { OS: platform } };
       if (name === 'firebase/app') return { getApps: () => existingProject ? [app] : [], initializeApp: options => { calls.push(['initialize', options.projectId]); app.options = options; return app; } };

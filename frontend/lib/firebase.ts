@@ -1,9 +1,10 @@
 import { getApps, initializeApp } from "firebase/app";
-import { connectAuthEmulator, getAuth } from "firebase/auth";
+import { connectAuthEmulator } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import { connectStorageEmulator, getStorage } from "firebase/storage";
 
 import { connectFunctionsEmulator, getFunctions } from "firebase/functions";
+import { getFirebaseAuth } from "./firebase-auth";
 import { Platform } from "react-native";
 import { resolveFirebaseEnvironment } from "./firebase-environment";
 
@@ -36,7 +37,7 @@ if ((existing && existing.options.projectId !== firebaseConfig.projectId)
   throw new Error("Firebase environment changed. Fully reload the app; switching existing SDK connections in place is blocked.");
 }
 const app = existing ?? initializeApp(firebaseConfig);
-const auth = getAuth(app);
+const auth = getFirebaseAuth(app);
 const db = getFirestore(app);
 const storage = getStorage(app);
 const functions = getFunctions(app, "us-central1");

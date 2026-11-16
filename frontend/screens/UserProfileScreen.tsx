@@ -43,6 +43,7 @@ export default function UserProfileScreen({ uid, onLogout }: { uid?: string; onL
           ))
           : <View style={styles.empty}><Ionicons name="construct-outline" size={30} color={COLORS.subtitle} /><Text style={styles.emptyTitle}>No active listings</Text><Text style={styles.emptyText}>Shared tools will appear here.</Text></View>}
       </View>
+      {isCurrentUser && <Pressable accessibilityRole="link" onPress={() => router.push("/terms")}><Text style={styles.retry}>Terms and Conditions</Text></Pressable>}
       {isCurrentUser && onLogout && <Pressable onPress={onLogout} style={styles.logout}><Ionicons name="log-out-outline" size={20} color={COLORS.danger} /><Text style={styles.logoutText}>Log out</Text></Pressable>}
     </ScrollView>
   );

@@ -1,53 +1,41 @@
 import FirebaseEnvironmentGate from "@/components/FirebaseEnvironmentGate";
-import { router, Stack, useSegments, type Href } from "expo-router";
+import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import "react-native-reanimated";
 import { ProfileProvider, useProfileContext } from "@/context/ProfileContext";
-import { useEffect, type PropsWithChildren } from "react";
+import { TermsProvider, useTerms } from "@/context/TermsContext";
 
-function AuthGate({ children }: PropsWithChildren) {
+function Navigator() {
   const { user, profile, loading } = useProfileContext();
-  const segments = useSegments();
-
-  useEffect(() => {
-    if (loading) return;
-    const rootSegment = String(segments[0] ?? "");
-    const inAuth = rootSegment === "(auth)";
-    const inOnboarding = rootSegment === "onboarding";
-
-    if (!user && !inAuth) {
-      console.info("[AuthGate] Redirecting signed-out user to login");
-      router.replace("/(auth)/login");
-    } else if (user && profile && !profile.onboardingCompleted && !inOnboarding) {
-      console.info("[AuthGate] Redirecting incomplete profile to onboarding");
-      router.replace("/onboarding" as Href);
-    } else if (user && profile?.onboardingCompleted && (inAuth || inOnboarding || !rootSegment)) {
-      console.info("[AuthGate] Redirecting completed profile to home");
-      router.replace("/(tabs)/home");
-    }
-  }, [loading, profile, segments, user]);
-
-  return children;
-}
-
-export default function RootLayout() {
-  return (
-    <FirebaseEnvironmentGate>
-    <ProfileProvider>
-      <AuthGate>
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="index" />
-          <Stack.Screen name="(auth)" />
+  const access = useTerms();
+  const ready = !loading && !access.loading && !access.error;
+  const allowed = ready && Boolean(user && profile) && access.accepted;
+  return <>
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="index" />
+      <Stack.Screen name="terms" />
+      <Stack.Protected guard={ready && !user} redirectTo="/">
+        <Stack.Screen name="(auth)" />
+      </Stack.Protected>
+      <Stack.Protected guard={allowed} redirectTo="/">
+        <Stack.Protected guard={!profile?.onboardingCompleted} redirectTo="/">
           <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+        </Stack.Protected>
+        <Stack.Protected guard={Boolean(profile?.onboardingCompleted)} redirectTo="/">
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="item/[id]" />
           <Stack.Screen name="conversation/[id]" />
           <Stack.Screen name="profile/edit" />
           <Stack.Screen name="profile/[uid]" />
-        </Stack>
-        <StatusBar style="light" />
-      </AuthGate>
-    </ProfileProvider>
-    </FirebaseEnvironmentGate>
-  );
+          <Stack.Screen name="profile/listings" />
+          <Stack.Screen name="listing/[id]/edit" />
+          <Stack.Screen name="notifications" />
+        </Stack.Protected>
+      </Stack.Protected>
+    </Stack>
+    <StatusBar style="light" />
+  </>;
+}
+export default function RootLayout() {
+  return <FirebaseEnvironmentGate><ProfileProvider><TermsProvider><Navigator /></TermsProvider></ProfileProvider></FirebaseEnvironmentGate>;
 }

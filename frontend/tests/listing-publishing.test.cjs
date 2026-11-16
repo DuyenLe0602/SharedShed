@@ -7,8 +7,8 @@ const ts = require('typescript');
 const { seedLocalFirebase, password } = require('../scripts/lib/seed-local-firebase.cjs');
 const { config, environmentHelpers } = require('../scripts/lib/local-firebase.cjs');
 assert.equal(process.env.GCLOUD_PROJECT, config.projectId, 'Only run under the local demo emulator launcher.');
-assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^127\.0\.0\.1:8187$/);
-assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '', /^127\.0\.0\.1:9098$/);
+assert.equal(process.env.FIRESTORE_EMULATOR_HOST, `127.0.0.1:${config.ports.firestore}`);
+assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, `127.0.0.1:${config.ports.auth}`);
 process.env.EXPO_PUBLIC_FIREBASE_MODE = 'emulator'; process.env.EXPO_PUBLIC_FIREBASE_EMULATOR_HOST = '127.0.0.1';
 const loaded = new Map();
 function load(file) {
@@ -18,9 +18,10 @@ function load(file) {
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021, esModuleInterop: true } }).outputText;
   const resolve = name => {
     if (name === 'react-native') return { Platform: { OS: 'web' } };
+    if (name === './firebase-auth') return load('lib/firebase-auth.ts');
     if (name === './firebase-environment') return environmentHelpers();
     if (name === '@/lib/firebase') return load('lib/firebase.ts');
-    if (name.startsWith('@/services/')) return load(`services/${name.split('/').at(-1)}.ts`);
+    if (name.startsWith('@/')) return load(`${name.slice(2)}.ts`);
     if (name === 'expo-crypto') return require('node:crypto');
     return require(name);
   };
