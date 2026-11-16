@@ -3,7 +3,7 @@
   "main": "expo-router/entry",
   "version": "1.0.0",
   "scripts": {
-    "test": "node --test tests/locker-passcodes.test.cjs tests/reservation-compatibility.test.cjs tests/listing-fit.test.cjs tests/firebase-environment.test.cjs tests/listing-card-web.test.cjs",
+    "test": "node --test tests/locker-passcodes.test.cjs tests/reservation-compatibility.test.cjs tests/listing-fit.test.cjs tests/firebase-environment.test.cjs tests/listing-card-web.test.cjs tests/password-recovery.test.cjs",
     "test:reviews": "node --test tests/reviews.test.cjs",
     "test:integration": "firebase emulators:exec --only firestore,storage --project demo-sharedshed-deferred --config ../firebase.emulators.json \"node --test --test-concurrency=1 tests/reviews.test.cjs tests/listing-management.test.cjs tests/locker-lifecycle.test.cjs\"",
     "test:callables": "node scripts/test-locker-callables.cjs",
