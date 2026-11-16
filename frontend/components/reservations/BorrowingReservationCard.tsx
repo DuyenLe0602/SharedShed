@@ -43,6 +43,7 @@ export default function BorrowingReservationCard({
   const [returning, setReturning] = useState(false);
   const [paying, setPaying] = useState(false);
 
+  // Do not subscribe to borrower access until Stripe has confirmed payment.
   const borrowerPurpose =
     reservation.pickupMethod === "smart_locker" &&
     reservation.paymentStatus === "paid"
@@ -54,14 +55,30 @@ export default function BorrowingReservationCard({
       : null;
 
   const {
-    passcode: activePasscode,
+    passcode,
     loading: loadingPasscode,
     error: passcodeError,
   } = useActivePasscode(
     reservation.reservationId,
     borrowerPurpose,
     recoveryConnection,
+    borrowerPurpose === "borrower_pickup"
+      ? (reservation.lockerId ?? null)
+      : undefined,
   );
+
+  // Verify a pickup code against the current reservation before displaying it.
+  // This protects against stale listeners after locker reassignment.
+  const activePasscode =
+    borrowerPurpose === "borrower_pickup" &&
+    passcode &&
+    (!/^locker_[1-4]$/.test(reservation.lockerId ?? "") ||
+      passcode.lockerId !== reservation.lockerId ||
+      passcode.reservationId !== reservation.reservationId ||
+      passcode.userUid !== reservation.borrowerUid ||
+      passcode.purpose !== borrowerPurpose)
+      ? null
+      : passcode;
 
   const {
     hasDispute,
@@ -76,6 +93,7 @@ export default function BorrowingReservationCard({
   const hasBeforeReturnLog = beforeReturnLog.conditionLog !== null;
 
   const handleConfirmPickup = async () => {
+    if (!activePasscode || reservation.paymentStatus !== "paid") return;
     setConfirmingPickup(true);
     try {
       await confirmBorrowerPickup(reservation.reservationId);
@@ -307,8 +325,19 @@ export default function BorrowingReservationCard({
           ) : (
             <Text style={styles.passcodeUnavailable}>
               {passcodeError ??
-                "Pickup access is unavailable or expired. Recover access to check the final pickup window."}
+                "Pickup access could not be verified. Refresh locker access, then recover access if needed. Do not use an older code."}
             </Text>
+          )}
+
+          {!loadingPasscode && !activePasscode && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setRecoveryConnection((value) => value + 1)}
+            >
+              <Text style={styles.passcodeUnavailable}>
+                Refresh locker access
+              </Text>
+            </Pressable>
           )}
 
           <Pressable

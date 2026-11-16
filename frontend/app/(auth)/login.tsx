@@ -4,7 +4,7 @@ import Logo from "@/components/Logo";
 import PasswordInput from "@/components/PasswordInput";
 import { COLORS } from "@/constants/colors";
 import { auth } from "@/lib/firebase";
-import { getAuthErrorMessage, requestPasswordReset } from "@/services/auth";
+import { getAuthErrorMessage } from "@/services/auth";
 import { isValidEmail } from "@/utils/auth-validation";
 import { Link, router } from "expo-router";
 import { signInWithEmailAndPassword } from "firebase/auth";
@@ -32,20 +32,6 @@ export default function LoginScreen() {
     }
   };
 
-  const handleReset = async () => {
-    setTouched(true);
-    if (!emailValid) {
-      Alert.alert("Enter your email", "Enter a valid email address above, then tap Forgot Password again.");
-      return;
-    }
-    try {
-      await requestPasswordReset(email);
-      Alert.alert("Check your email", "If an account exists for this address, a password reset link is on its way.");
-    } catch (error) {
-      Alert.alert("Could not send reset email", getAuthErrorMessage(error, "Please try again shortly."));
-    }
-  };
-
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={styles.container}>
@@ -54,7 +40,7 @@ export default function LoginScreen() {
         <CustomInput placeholder="Email" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} value={email} onChangeText={setEmail} invalid={touched && !emailValid} />
         {touched && !emailValid && <Text style={styles.error}>Enter a valid email address.</Text>}
         <PasswordInput placeholder="Password" value={password} onChangeText={setPassword} onSubmitEditing={() => void handleLogin()} returnKeyType="done" />
-        <Pressable onPress={() => void handleReset()} style={styles.forgot}><Text style={styles.forgotText}>Forgot Password?</Text></Pressable>
+        <Pressable accessibilityRole="link" disabled={loading} onPress={() => router.push("/(auth)/forgot-password")} style={styles.forgot}><Text style={styles.forgotText}>Forgot Password?</Text></Pressable>
         <CustomButton title="Log In" onPress={() => void handleLogin()} loading={loading} disabled={!emailValid || !password} />
         <Link href="/(auth)/signup" asChild><Text style={styles.signup}>Create Account</Text></Link>
       </View>

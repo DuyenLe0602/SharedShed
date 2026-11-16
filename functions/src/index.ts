@@ -5,6 +5,7 @@ import {
   error as logError,
   warn as logWarning,
 } from "firebase-functions/logger";
+import { setGlobalOptions } from "firebase-functions/v2";
 import {
   HttpsError,
   onCall,
@@ -18,11 +19,20 @@ import {
   type LockerAction,
 } from "./locker-lifecycle";
 
+// Preserve runtime and IAM-related configuration from main.
+setGlobalOptions({
+  region: "us-central1",
+  preserveExternalChanges: true,
+});
+
 initializeApp();
 const db = getFirestore();
 
 export const manageListing = onCall(async (request) => {
-  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Please sign in.");
+  }
+
   try {
     return await manageOwnerListing(
       db,
@@ -32,12 +42,14 @@ export const manageListing = onCall(async (request) => {
     );
   } catch (cause) {
     if (cause instanceof HttpsError) throw cause;
+
     logError("Listing management failed", {
       errorCode:
         typeof cause === "object" && cause !== null && "code" in cause
           ? cause.code
           : "unknown",
     });
+
     throw new HttpsError(
       "unavailable",
       "Listing management is temporarily unavailable.",
@@ -46,9 +58,12 @@ export const manageListing = onCall(async (request) => {
 });
 
 async function runLockerAction(request: CallableRequest, action: LockerAction) {
-  if (!request.auth)
+  if (!request.auth) {
     throw new HttpsError("unauthenticated", "You must be signed in.");
+  }
+
   const reservationId = request.data?.reservationId;
+
   if (
     typeof reservationId !== "string" ||
     !reservationId.trim() ||
@@ -59,6 +74,7 @@ async function runLockerAction(request: CallableRequest, action: LockerAction) {
       "A valid reservation ID is required.",
     );
   }
+
   try {
     return await lockerAction(
       db,
@@ -71,14 +87,17 @@ async function runLockerAction(request: CallableRequest, action: LockerAction) {
     if (cause instanceof HttpsError) {
       const reason = (cause.details as { reason?: unknown } | undefined)
         ?.reason;
+
       logWarning("Smart Locker action rejected", {
         action,
         reservationId,
         errorCode: cause.code,
         reason: typeof reason === "string" ? reason : "recognized_failure",
       });
+
       throw cause;
     }
+
     logError("Smart Locker operation failed", {
       action,
       reservationId,
@@ -87,6 +106,7 @@ async function runLockerAction(request: CallableRequest, action: LockerAction) {
           ? cause.code
           : "unknown",
     });
+
     throw new HttpsError(
       "unavailable",
       "Smart Locker access is temporarily unavailable. Please try again later.",
@@ -121,7 +141,7 @@ export const completeLenderRetrieval = onCall((request) =>
   runLockerAction(request, "retrieval"),
 );
 
-export const recoverLockerAccess = onCall((request) =>
+export const recoverLockerAccess = onCall({ maxInstances: 20 }, (request) =>
   runLockerAction(request, "recover"),
 );
 

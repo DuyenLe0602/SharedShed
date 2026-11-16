@@ -5,15 +5,22 @@ const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
 const storage_1 = require("firebase-admin/storage");
 const logger_1 = require("firebase-functions/logger");
+const v2_1 = require("firebase-functions/v2");
 const https_1 = require("firebase-functions/v2/https");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const listing_management_1 = require("./listing-management");
 const locker_lifecycle_1 = require("./locker-lifecycle");
+// Preserve runtime and IAM-related configuration from main.
+(0, v2_1.setGlobalOptions)({
+    region: "us-central1",
+    preserveExternalChanges: true,
+});
 (0, app_1.initializeApp)();
 const db = (0, firestore_1.getFirestore)();
 exports.manageListing = (0, https_1.onCall)(async (request) => {
-    if (!request.auth)
+    if (!request.auth) {
         throw new https_1.HttpsError("unauthenticated", "Please sign in.");
+    }
     try {
         return await (0, listing_management_1.manageOwnerListing)(db, request.auth.uid, request.data ?? {}, (0, storage_1.getStorage)().bucket().name);
     }
@@ -29,8 +36,9 @@ exports.manageListing = (0, https_1.onCall)(async (request) => {
     }
 });
 async function runLockerAction(request, action) {
-    if (!request.auth)
+    if (!request.auth) {
         throw new https_1.HttpsError("unauthenticated", "You must be signed in.");
+    }
     const reservationId = request.data?.reservationId;
     if (typeof reservationId !== "string" ||
         !reservationId.trim() ||
@@ -71,7 +79,7 @@ exports.completeBorrowerPickup = (0, https_1.onCall)((request) => runLockerActio
 exports.startBorrowerReturn = (0, https_1.onCall)((request) => runLockerAction(request, "startReturn"));
 exports.completeBorrowerReturn = (0, https_1.onCall)((request) => runLockerAction(request, "return"));
 exports.completeLenderRetrieval = (0, https_1.onCall)((request) => runLockerAction(request, "retrieval"));
-exports.recoverLockerAccess = (0, https_1.onCall)((request) => runLockerAction(request, "recover"));
+exports.recoverLockerAccess = (0, https_1.onCall)({ maxInstances: 20 }, (request) => runLockerAction(request, "recover"));
 /**
  * Admin Disputes Cloud Functions
  */

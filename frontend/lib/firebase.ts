@@ -1,9 +1,11 @@
 import { getApps, initializeApp } from "firebase/app";
-import { connectAuthEmulator, getAuth } from "firebase/auth";
+import { connectAuthEmulator } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import { connectFunctionsEmulator, getFunctions } from "firebase/functions";
 import { connectStorageEmulator, getStorage } from "firebase/storage";
 import { Platform } from "react-native";
+
+import { getFirebaseAuth } from "./firebase-auth";
 import { resolveFirebaseEnvironment } from "./firebase-environment";
 
 // Expo statically substitutes direct EXPO_PUBLIC references.
@@ -59,8 +61,7 @@ if (
 }
 
 const app = existing ?? initializeApp(firebaseConfig);
-
-const auth = getAuth(app);
+const auth = getFirebaseAuth(app);
 const db = getFirestore(app);
 const storage = getStorage(app);
 const functions = getFunctions(app, "us-central1");

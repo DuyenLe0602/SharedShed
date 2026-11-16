@@ -1,4 +1,5 @@
 import { auth } from "@/lib/firebase";
+import { isValidEmail } from "@/utils/auth-validation";
 import { FirebaseError } from "firebase/app";
 import { sendPasswordResetEmail } from "firebase/auth";
 
@@ -20,5 +21,25 @@ export function getAuthErrorMessage(error: unknown, fallback = "Unable to comple
 }
 
 export async function requestPasswordReset(email: string) {
-  await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!isValidEmail(normalizedEmail)) throw new Error("Enter a valid email address.");
+  try {
+    await sendPasswordResetEmail(auth, normalizedEmail);
+  } catch (error) {
+    // Older Firebase configurations may report account existence. Keep the same
+    // confirmation for missing or disabled accounts; never look up the address.
+    if (error instanceof FirebaseError
+      && ["auth/user-not-found", "auth/user-disabled"].includes(error.code)) return;
+    throw error;
+  }
+}
+
+export function getPasswordResetErrorMessage(error: unknown) {
+  if (error instanceof FirebaseError) {
+    if (error.code === "auth/network-request-failed") return "Check your internet connection and try again.";
+    if (error.code === "auth/too-many-requests") return "Too many requests. Please wait a few minutes before trying again.";
+    if (error.code === "auth/invalid-email") return "Enter a valid email address.";
+  }
+  // Do not display raw Firebase messages or the sign-in account-error messages.
+  return "Unable to request a reset email right now. Please try again later.";
 }

@@ -1,7 +1,16 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
+import ListingCard from "@/components/listings/ListingCard";
+import ProfileHeader from "@/components/profile/ProfileHeader";
+import ProfileStats from "@/components/profile/ProfileStats";
+import ProfileReviews from "@/components/reviews/ProfileReviews";
 import { COLORS } from "@/constants/colors";
+import { useReviews } from "@/hooks/useReviews";
+import { useUserListings } from "@/hooks/useUserListings";
 import { useUserProfile } from "@/hooks/useUserProfile";
+import { auth } from "@/lib/firebase";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, type Href } from "expo-router";
+import { onAuthStateChanged } from "firebase/auth";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -11,15 +20,6 @@ import {
   Text,
   View,
 } from "react-native";
-import ProfileHeader from "@/components/profile/ProfileHeader";
-import ProfileStats from "@/components/profile/ProfileStats";
-import ProfileReviews from "@/components/reviews/ProfileReviews";
-import { useReviews } from "@/hooks/useReviews";
-import { useUserListings } from "@/hooks/useUserListings";
-import ListingCard from "@/components/listings/ListingCard";
-import { auth } from "@/lib/firebase";
-import { onAuthStateChanged } from "firebase/auth";
-import { useEffect, useState } from "react";
 
 export default function UserProfileScreen({
   uid,
@@ -173,13 +173,8 @@ export default function UserProfileScreen({
           </View>
         )}
       </View>
-      {isCurrentUser && onLogout && (
-        <Pressable onPress={onLogout} style={styles.logout}>
-          <Ionicons name="log-out-outline" size={20} color={COLORS.danger} />
-          <Text style={styles.logoutText}>Log out</Text>
-        </Pressable>
-      )}
 
+      {/* Admin Dashboard — visible only to admins */}
       {isCurrentUser && isAdmin && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Administration</Text>
@@ -210,6 +205,26 @@ export default function UserProfileScreen({
             />
           </Pressable>
         </View>
+      )}
+
+      {/* Terms and Conditions — from main */}
+      {isCurrentUser && (
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => router.push("/terms" as Href)}
+        >
+          <Text style={[styles.retry, { marginHorizontal: 24 }]}>
+            Terms and Conditions
+          </Text>
+        </Pressable>
+      )}
+
+      {/* Log Out */}
+      {isCurrentUser && onLogout && (
+        <Pressable onPress={onLogout} style={styles.logout}>
+          <Ionicons name="log-out-outline" size={20} color={COLORS.danger} />
+          <Text style={styles.logoutText}>Log out</Text>
+        </Pressable>
       )}
     </ScrollView>
   );

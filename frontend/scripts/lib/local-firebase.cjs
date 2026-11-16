@@ -54,8 +54,11 @@ function prepareEmulators({ lan = false, ui = false, stripeSandbox = false } = {
   for (const name of ['firestore.rules', 'storage.rules']) fs.copyFileSync(path.join(root, name), path.join(temporary, name));
   const host = lan ? '0.0.0.0' : '127.0.0.1';
   const services = Object.fromEntries(['auth', 'firestore', 'storage', 'functions', 'hub'].map(name => [name, { host, port: config.ports[name] }]));
+  services.firestore.websocketPort = config.ports.firestoreWebsocket ?? 9150;
   const json = { functions: { source: 'functions' }, firestore: { rules: 'firestore.rules' }, storage: { rules: 'storage.rules' },
-    emulators: { ...services, ui: { enabled: ui, host: '127.0.0.1', port: config.ports.ui }, eventarc: { host: '127.0.0.1', port: 9300 }, singleProjectMode: true } };
+    emulators: { ...services, ui: { enabled: ui, host: '127.0.0.1', port: config.ports.ui }, eventarc: { host: '127.0.0.1', port: config.ports.eventarc ?? 9300 },
+      tasks: { host: '127.0.0.1', port: config.ports.tasks ?? 9499 },
+      logging: { host: '127.0.0.1', port: config.ports.logging ?? 4500 }, singleProjectMode: true } };
   const configFile = path.join(temporary, 'firebase.json'); fs.writeFileSync(configFile, JSON.stringify(json, null, 2));
   return { temporary, configFile };
 }
@@ -71,3 +74,18 @@ function localAdminEnvironment() {
   return config;
 }
 module.exports = { config, root, adminRequire, prepareEmulators, environmentHelpers, localAdminEnvironment };
+
+// Refuse to reuse occupied ports; this must never seed another worktree's session.
+async function assertEmulatorPortsAvailable(lan) {
+  const net = require('node:net'), sockets = [];
+  try {
+    for (const [service, port] of Object.entries(config.ports)) {
+      const socket = net.createServer(); sockets.push(socket);
+      await new Promise((resolve, reject) => {
+        socket.once('error', () => reject(new Error(`${service} port ${port} is occupied. Leave the existing session alone and choose dedicated ports in this worktree's firebase-emulator-config.json.`)));
+        socket.listen(port, lan ? '0.0.0.0' : '127.0.0.1', resolve);
+      });
+    }
+  } finally { await Promise.all(sockets.filter(socket => socket.listening).map(socket => new Promise(resolve => socket.close(resolve)))); }
+}
+module.exports.assertEmulatorPortsAvailable = assertEmulatorPortsAvailable;

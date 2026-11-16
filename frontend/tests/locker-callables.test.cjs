@@ -3,19 +3,21 @@ const { test } = require('node:test');
 const { adminRequire } = require('./helpers/locker-backend.cjs');
 const { initializeApp, deleteApp } = adminRequire('firebase-admin/app');
 const { getFirestore } = adminRequire('firebase-admin/firestore');
-assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^127\.0\.0\.1:8187$/);
-assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '', /^127\.0\.0\.1:9098$/);
-const { projectId } = require('../lib/firebase-emulator-config.json');
+assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^127\.0\.0\.1:\d+$/);
+assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '', /^127\.0\.0\.1:\d+$/);
+assert.match(process.env.FUNCTIONS_EMULATOR_HOST ?? '', /^127\.0\.0\.1:\d+$/);
+const projectId = process.env.SHAREDSHED_TEST_PROJECT;
+assert.match(projectId ?? '', /^demo-/);
 const app = initializeApp({ projectId }, 'locker-http-tests');
 const db = getFirestore(app);
 async function signup() {
-  const response = await fetch('http://127.0.0.1:9098/identitytoolkit.googleapis.com/v1/accounts:signUp?key=emulator', {
+  const response = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=emulator`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ returnSecureToken: true }),
   });
   assert.equal(response.status, 200); return response.json();
 }
 async function call(name, reservationId, token) {
-  const response = await fetch(`http://127.0.0.1:5003/${projectId}/us-central1/${name}`, {
+  const response = await fetch(`http://${process.env.FUNCTIONS_EMULATOR_HOST}/${projectId}/us-central1/${name}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ data: { reservationId } }),
   });
@@ -55,5 +57,20 @@ test('built Node callable endpoints validate Auth and complete the real HTTP lif
     assert.equal(active.size, 0);
     assert.equal((await call('completeLenderRetrieval', id, lender.idToken)).status, 200);
     assert.equal((await call('recoverLockerAccess', id, lender.idToken)).status, 400);
+    // Exercise the freshly compiled HTTP handlers for each remaining physical ID.
+    for (const number of [1, 3, 4]) {
+      for (let n = 1; n <= 4; n++) await db.doc(`lockers/locker_${n}`).update({ status: n === number ? 'available' : 'maintenance' });
+      const nextId = `http-locker-${number}`;
+      await db.doc(`reservations/${nextId}`).set({ ...reservation, lockerFitSnapshot: number === 1 ? 'large' : 'standard' });
+      const setup = await call('assignLockerAndCreateDropoffPasscode', nextId, lender.idToken);
+      assert.equal(setup.status, 200); assert.equal(setup.body.result.lockerId, `locker_${number}`);
+      for (const [name, token] of [['completeLenderDropoff', lender.idToken], ['completeBorrowerPickup', borrower.idToken],
+        ['startBorrowerReturn', borrower.idToken], ['completeBorrowerReturn', borrower.idToken], ['completeLenderRetrieval', lender.idToken]]) {
+        assert.equal((await call(name, nextId, token)).status, 200, `${name} locker ${number}`);
+      }
+      assert.equal((await data(`reservations/${nextId}`)).status, 'completed');
+      assert.equal((await data(`lockers/locker_${number}`)).status, 'available');
+      assert.equal((await db.collection('passcodes').where('reservationId', '==', nextId).where('status', '==', 'active').get()).size, 0);
+    }
   } finally { await db.terminate(); await deleteApp(app); }
 });
