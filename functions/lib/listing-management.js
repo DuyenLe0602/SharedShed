@@ -41,12 +41,17 @@ function validateEdit(input, listing, listingId, bucket) {
     if (!input || typeof input !== "object" || Array.isArray(input))
         throw new https_1.HttpsError("invalid-argument", "Listing details are required.");
     const data = input;
-    if (Object.keys(data).some(key => !EDITABLE.has(key)) || Object.keys(data).length !== EDITABLE.size
+    const lockerFit = data.lockerFit === undefined ? listing.lockerFit : data.lockerFit;
+    if ((lockerFit !== undefined && !["standard", "large", "oversized"].includes(lockerFit))
+        || (lockerFit === "oversized" && data.lockerOnly)
+        || Object.keys(data).some(key => key !== "lockerFit" && !EDITABLE.has(key))
+        || Object.keys(data).filter(key => key !== "lockerFit").length !== EDITABLE.size
         || typeof data.title !== "string" || data.title.trim().length < 3 || data.title.trim().length > 80
         || typeof data.description !== "string" || data.description.trim().length < 10 || data.description.trim().length > 1000
         || !CATEGORIES.has(data.category) || !["New", "Like New", "Good", "Fair", "Poor"].includes(data.condition)
         || typeof data.ratePerDay !== "number" || !Number.isFinite(data.ratePerDay) || data.ratePerDay <= 0 || data.ratePerDay > 10000
-        || !(data.deposit === null || (typeof data.deposit === "number" && Number.isFinite(data.deposit) && data.deposit >= 0 && data.deposit <= 100000))
+        || !(data.deposit === null || (typeof data.deposit === "number" && Number.isFinite(data.deposit) && data.deposit >= 0 && data.deposit <= 100000
+            && data.deposit === Math.round(data.deposit * 100) / 100))
         || typeof data.lockerOnly !== "boolean" || !Array.isArray(data.imageUrls) || data.imageUrls.length < 1 || data.imageUrls.length > 5
         || data.imageUrls.some((url) => typeof url !== "string" || url.length > 4096
             || (!(listing.imageUrls ?? []).includes(url) && !ownPhoto(url, listing.ownerUid, listingId, bucket)))
@@ -56,7 +61,7 @@ function validateEdit(input, listing, listingId, bucket) {
         throw new https_1.HttpsError("invalid-argument", "Check the listing details, photos, prices, and dates.");
     }
     const { blockedDates, ...details } = data;
-    return { details: { ...details, title: data.title.trim(), description: data.description.trim() }, blockedDates: blockedDates };
+    return { details: { ...details, ...(lockerFit ? { lockerFit } : {}), title: data.title.trim(), description: data.description.trim() }, blockedDates: blockedDates };
 }
 /** Owner mutations serialize with client reservations by reading and writing the listing. */
 async function manageOwnerListing(db, uid, input, bucket) {

@@ -5,7 +5,12 @@ export type NotificationType =
   | "reservation_request"
   | "reservation_approved"
   | "reservation_declined"
-  | "review_received";
+  | "review_received"
+  | "borrower_pickup_ready"
+  | "borrower_pickup_renewed"
+  | "borrower_pickup_cancelled"
+  | "lender_retrieval_ready"
+  | "locker_access_expired";
 
 export type AppNotification = {
   notificationId: string;

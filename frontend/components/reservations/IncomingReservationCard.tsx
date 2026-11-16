@@ -1,4 +1,5 @@
 import ListingHistoryNotice from "@/components/reservations/ListingHistoryNotice";
+import ReservationPaymentHistory from "@/components/reservations/ReservationPaymentHistory";
 import ReservationReview from "@/components/reviews/ReservationReview";
 import ReviewSummary from "@/components/reviews/ReviewSummary";
 import { COLORS } from "@/constants/colors";
@@ -13,6 +14,10 @@ import {
   retrySmartLockerSetup,
   updateReservationStatus,
 } from "@/services/reservation-service";
+import {
+  describeDeposit,
+  reportReservationDamage,
+} from "@/services/stripe-service";
 import type { Passcode } from "@/types/passcode";
 import type { Reservation } from "@/types/reservation";
 import { agreedDeposit, agreedRate } from "@/utils/reservation-pricing";
@@ -28,6 +33,7 @@ import {
   Text,
   View,
 } from "react-native";
+import LockerRecoveryActions from "./LockerRecoveryActions";
 type IncomingReservationCardProps = {
   reservation: Reservation;
 };
@@ -39,6 +45,7 @@ export default function IncomingReservationCard({
     null,
   );
   const [lendingOut, setLendingOut] = useState(false);
+  const [reportingDamage, setReportingDamage] = useState(false);
   const [confirmingDropoff, setConfirmingDropoff] = useState(false);
   const [confirmingRetrieval, setConfirmingRetrieval] = useState(false);
   const [retryingSetup, setRetryingSetup] = useState(false);
@@ -48,7 +55,9 @@ export default function IncomingReservationCard({
     reservation.pickupMethod === "smart_locker"
       ? reservation.status === "approved"
         ? "lender_dropoff"
-        : reservation.status === "ready_for_retrieval"
+        : reservation.status === "ready_for_retrieval" ||
+            (reservation.status === "cancelled" &&
+              reservation.lockerRecoveryState === "lender_retrieval_required")
           ? "lender_retrieval"
           : null
       : null;
@@ -65,13 +74,11 @@ export default function IncomingReservationCard({
   const setupReady = Boolean(
     reservation.lockerId && lenderPasscode?.lockerId === reservation.lockerId,
   );
-
   const {
     hasDispute,
     loading: disputeLoading,
     error: disputeError,
   } = useReservationDispute(reservation.reservationId);
-
   const handleRetrySetup = async () => {
     setRetryingSetup(true);
     setSetupError(null);
@@ -86,11 +93,6 @@ export default function IncomingReservationCard({
       );
     } finally {
       setRetryingSetup(false);
-      const beforeHandoffLog = useConditionLog(
-        reservation.reservationId,
-        "before_handoff",
-      );
-      const hasBeforeHandoffLog = beforeHandoffLog.conditionLog !== null;
     }
   };
   const handleResponse = async (decision: "approved" | "declined") => {
@@ -231,21 +233,20 @@ export default function IncomingReservationCard({
       setConfirmingRetrieval(false);
     }
   };
-
   const beforeHandoffLog = useConditionLog(
     reservation.reservationId,
     "before_handoff",
   );
-
   const hasBeforeHandoffLog = beforeHandoffLog.conditionLog !== null;
-
   const showInitialDropoff =
     reservation.pickupMethod === "smart_locker" &&
     reservation.status === "approved" &&
     hasBeforeHandoffLog;
   const showFinalRetrieval =
     reservation.pickupMethod === "smart_locker" &&
-    reservation.status === "ready_for_retrieval";
+    (reservation.status === "ready_for_retrieval" ||
+      (reservation.status === "cancelled" &&
+        reservation.lockerRecoveryState === "lender_retrieval_required"));
   return (
     <View style={styles.card}>
       <View style={styles.topRow}>
@@ -290,6 +291,22 @@ export default function IncomingReservationCard({
       <Text style={styles.value}>
         {reservation.startDate} – {reservation.endDate}
       </Text>
+      <Text style={styles.label}>
+        Payment:{" "}
+        {reservation.paymentStatus === "paid"
+          ? "Paid in Stripe Sandbox"
+          : "Awaiting borrower payment"}
+      </Text>
+      {describeDeposit(reservation.depositStatus) && (
+        <Text style={styles.value}>
+          {describeDeposit(reservation.depositStatus)}
+        </Text>
+      )}
+      <ReservationPaymentHistory
+        key={reservation.reservationId}
+        reservationId={reservation.reservationId}
+        role="lender"
+      />
       <View style={styles.priceRow}>
         <View>
           <Text style={styles.label}>Daily rate</Text>
@@ -325,6 +342,15 @@ export default function IncomingReservationCard({
             </Text>
           </Pressable>
         )}
+      <LockerRecoveryActions
+        reservation={reservation}
+        role="lender"
+        missingCode={!passcodeLoading && !lenderPasscode}
+        onRecovered={() => {
+          setSetupError(null);
+          setSetupConnection((value) => value + 1);
+        }}
+      />
       {/* Initial lender Smart Locker drop-off */}
       {showInitialDropoff && (
         <>
@@ -412,8 +438,9 @@ export default function IncomingReservationCard({
               Item Ready for Retrieval
             </Text>
             <Text style={styles.statusMessageInside}>
-              The borrower returned your item. Use the code below to retrieve
-              it.
+              {reservation.status === "cancelled"
+                ? "The pickup window was missed. Borrowing is cancelled; retrieve your item using the code below."
+                : "The borrower returned your item. Use the code below to retrieve it."}
             </Text>
             <Text style={styles.label}>Assigned locker</Text>
             <Text style={styles.lockerValue}>
@@ -483,7 +510,7 @@ export default function IncomingReservationCard({
         hasBeforeHandoffLog && (
           <Pressable
             style={styles.lendOutButton}
-            disabled={lendingOut}
+            disabled={lendingOut || reservation.paymentStatus !== "paid"}
             onPress={() => void handleLendOut()}
           >
             {lendingOut ? (
@@ -492,6 +519,13 @@ export default function IncomingReservationCard({
               <Text style={styles.lendOutButtonText}>Lend Out</Text>
             )}
           </Pressable>
+        )}
+      {reservation.status === "approved" &&
+        reservation.pickupMethod === "in_person" &&
+        reservation.paymentStatus !== "paid" && (
+          <Text style={styles.statusMessage}>
+            The borrower must pay before you can lend out this item.
+          </Text>
         )}
       {/* Keep existing in-person return flow */}
       {reservation.pickupMethod === "in_person" &&
@@ -508,10 +542,60 @@ export default function IncomingReservationCard({
             <Text style={styles.confirmButtonText}>Confirm Return</Text>
           </Pressable>
         )}
+      {reservation.paymentStatus === "paid" &&
+        reservation.depositStatus === "held" &&
+        (["ready_to_return", "ready_for_retrieval"].includes(
+          reservation.status,
+        ) ||
+          (reservation.status === "checked_out" &&
+            reservation.endDate < new Date().toISOString().slice(0, 10))) && (
+          <Pressable
+            style={[
+              styles.confirmButton,
+              reportingDamage && styles.disabledButton,
+            ]}
+            disabled={reportingDamage}
+            onPress={() => {
+              const submitReason = async (reason?: string | null) => {
+                if (!reason?.trim()) return;
+                setReportingDamage(true);
+                try {
+                  await reportReservationDamage(
+                    reservation.reservationId,
+                    reason.trim(),
+                  );
+                } catch (cause) {
+                  const message =
+                    cause instanceof Error ? cause.message : "Try again.";
+                  if (Platform.OS === "web") window.alert(message);
+                  else Alert.alert("Could not report issue", message);
+                } finally {
+                  setReportingDamage(false);
+                }
+              };
+              if (Platform.OS === "web") {
+                void submitReason(
+                  window.prompt(
+                    "Describe damage or a missing item (at least 8 characters):",
+                  ),
+                );
+              } else {
+                Alert.prompt(
+                  "Report deposit issue",
+                  "Describe damage or a missing item before finalizing return.",
+                  (reason) => void submitReason(reason),
+                );
+              }
+            }}
+          >
+            <Text style={styles.confirmButtonText}>
+              {reportingDamage ? "Reporting…" : "Report damage / missing item"}
+            </Text>
+          </Pressable>
+        )}
       {reservation.status === "completed" && (
         <Text style={styles.completedMessage}>Reservation completed.</Text>
       )}
-
       {/* Lender dispute option */}
       {(hasDispute ||
         (reservation.status === "ready_to_return" &&
@@ -553,7 +637,6 @@ export default function IncomingReservationCard({
           </Text>
         </Pressable>
       )}
-
       <ReservationReview reservation={reservation} role="lender" />
     </View>
   );
@@ -620,7 +703,7 @@ function formatLockerId(lockerId: string | null) {
   if (!lockerId) {
     return "Not assigned";
   }
-  const match = lockerId.match(/^locker_(\d+)$/);
+  const match = lockerId.match(/^locker\_(\d+)$/);
   if (match) {
     return `Locker ${match[1]}`;
   }

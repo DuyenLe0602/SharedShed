@@ -1,4 +1,4 @@
-import type { Listing } from "@/types/listing";
+import type { Listing, LockerFit } from "@/types/listing";
 import type { Timestamp } from "firebase/firestore";
 
 export type ReservationStatus =
@@ -20,6 +20,10 @@ export type Reservation = {
   reservationId: string;
   listingId: string;
   listingSnapshot?: Listing;
+  lockerFitConfirmed?: Exclude<LockerFit, "oversized">;
+  lockerFitSnapshot?: Exclude<LockerFit, "oversized">;
+  lockerRecoveryState?: "review_required" | "lender_retrieval_required" | "resolved";
+  cancellationReason?: string;
   ownerUid: string;
   borrowerUid: string;
   startDate: string;
@@ -41,6 +45,13 @@ export type Reservation = {
     | "pending"
     | "paid"
     | "refunded";
+
+  // Set only by trusted Cloud Functions; Stripe Sandbox never transfers to an owner.
+  depositStatus?: "pending" | "held" | "disputed" | "refunding" | "refunded" | "retained" | "not_required";
+  rentalAmountCents?: number;
+  depositAmountCents?: number;
+  ownerEarningsCents?: number;
+  depositDisputeReason?: string;
 
   createdAt: Timestamp;
   updatedAt: Timestamp;

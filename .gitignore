@@ -67,3 +67,5 @@ app-example
 **/coverage/
 **/.cache/
 .firebase/
+# Emulator-only Stripe secrets must never enter Git.
+**/.secret.local

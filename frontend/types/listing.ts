@@ -1,5 +1,7 @@
 import type { Timestamp } from "firebase/firestore";
 
+export type LockerFit = "standard" | "large" | "oversized";
+
 export type ListingCondition =
   | "New"
   | "Like New"
@@ -56,6 +58,8 @@ export type Listing = {
   // If true, borrower must use the smart locker.
   // If false, borrower may choose locker or in-person pickup.
   lockerOnly: boolean;
+  // Missing on legacy listings; never assume an unknown item fits.
+  lockerFit?: LockerFit;
 
   imageUrls: string[];
 
@@ -72,7 +76,7 @@ export type Listing = {
 
 export type ListingDraft = Pick<
   Listing,
-  "title" | "description" | "condition" | "lockerOnly"
+  "title" | "description" | "condition" | "lockerOnly" | "lockerFit"
 > & {
   category: ListingCategory | "";
   ratePerDay: string;

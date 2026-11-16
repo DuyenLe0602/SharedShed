@@ -319,10 +319,13 @@ service cloud.firestore {
 
     // Preserve the deployed policy for legacy in-person listing records.
     function validListingPickupPolicy(data) {
-      return (data.keys().hasAny(['lockerOnly'])
+      return (!('lockerFit' in data)
+          || (data.lockerFit in ['standard', 'large', 'oversized']
+            && (data.lockerFit != 'oversized' || !data.get('lockerOnly', false))))
+        && ((data.keys().hasAny(['lockerOnly'])
           && data.lockerOnly is bool)
         || (!data.keys().hasAny(['lockerOnly'])
-          && data.get('pickupMethod', '') == 'in_person');
+          && data.get('pickupMethod', '') == 'in_person'));
     }
 
     function validListing(data, listingId, uid) {
@@ -355,6 +358,8 @@ service cloud.firestore {
           || (
             data.deposit is number
             && data.deposit >= 0
+            && data.deposit <= 100000
+            && data.deposit == math.round(data.deposit * 100) / 100.0
           )
         )
 
@@ -472,6 +477,7 @@ service cloud.firestore {
           'ratePerDay',
           'deposit',
           'lockerOnly',
+          'lockerFit',
           'imageUrls',
           'unavailableDateRanges',
           'createdAt',
@@ -717,6 +723,7 @@ service cloud.firestore {
           'ratePerDaySnapshot',
           'depositSnapshot',
           'listingSnapshot',
+          'lockerFitSnapshot',
           'paymentStatus',
           'createdAt',
           'updatedAt'
@@ -739,6 +746,9 @@ service cloud.firestore {
         && request.resource.data.status ==
           'pending'
 
+        // Payment is backend-owned. Clients cannot claim payment at creation.
+        && request.resource.data.paymentStatus == 'not_required'
+
         && request.resource.data.startDate is string
 
         && request.resource.data.endDate is string
@@ -750,6 +760,13 @@ service cloud.firestore {
           'in_person',
           'smart_locker'
         ]
+
+        && (request.resource.data.pickupMethod == 'smart_locker'
+          ? (request.resource.data.get('lockerFitSnapshot', '') in ['standard', 'large']
+            && request.resource.data.lockerFitSnapshot == get(
+              /databases/$(database)/documents/listings/$(request.resource.data.listingId)
+            ).data.get('lockerFit', ''))
+          : !('lockerFitSnapshot' in request.resource.data))
 
         && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'available'
         && getAfter(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'available'
@@ -827,8 +844,12 @@ service cloud.firestore {
 
               // Owner confirms borrower pickup.
               (
+                resource.data.pickupMethod == 'in_person'
+                &&
                 resource.data.status ==
                   'approved'
+
+                && resource.data.paymentStatus == 'paid'
 
                 && request.resource.data.status ==
                   'checked_out'
@@ -838,6 +859,8 @@ service cloud.firestore {
 
               // Owner confirms final locker retrieval.
               (
+                resource.data.pickupMethod == 'in_person'
+                &&
                 resource.data.status ==
                   'ready_to_return'
 
@@ -857,6 +880,8 @@ service cloud.firestore {
             request.auth.uid ==
               resource.data.borrowerUid
 
+            && resource.data.pickupMethod == 'in_person'
+
             && resource.data.status ==
               'checked_out'
 
@@ -867,6 +892,20 @@ service cloud.firestore {
 
 
       allow delete: if false;
+
+      // Immutable, sanitized transaction history; attempts and webhook payloads are private.
+      match /paymentHistory/{entryId} {
+        allow read: if isReservationParticipant(reservationId);
+        allow write: if false;
+      }
+      match /paymentReceipts/{attemptId} {
+        allow read: if request.auth != null
+          && get(/databases/$(database)/documents/reservations/$(reservationId)).data.borrowerUid == request.auth.uid;
+        allow write: if false;
+      }
+      match /paymentAttempts/{attemptId} {
+        allow read, write: if false;
+      }
 
       // Retain deployed condition-report access alongside listing management.
       match /conditionLogs/{stage} {
@@ -943,14 +982,36 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Code pointers and rollout controls are backend-only. Public reservation
+    // recovery flags contain no credentials and cannot be written by clients.
+    match /lockerWorkflows/{reservationId} {
+      allow read, write: if false;
+    }
+    match /lockerConfiguration/{configurationId} {
+      allow read, write: if false;
+    }
+    match /pickupWorkflows/{reservationId} {
+      allow read, write: if false;
+    }
+
+    match /stripeWebhookEvents/{eventId} {
+      allow read, write: if false;
+    }
+
     match /passcodes/{passcodeId} {
 
-      // Owner/borrower may read passcodes belonging
-      // to their reservation.
+      // Each participant may read only passcodes assigned to them.
       allow read: if request.auth != null
+        && resource.data.userUid == request.auth.uid
         && isReservationParticipant(
           resource.data.reservationId
-        );
+        )
+        // A borrower must not receive pickup access before Stripe confirms payment.
+        && (resource.data.purpose != 'borrower_pickup'
+          || (get(/databases/$(database)/documents/reservations/$(resource.data.reservationId)).data.paymentStatus == 'paid'
+            && get(/databases/$(database)/documents/reservations/$(resource.data.reservationId)).data.get('paymentReviewRequired', false) == false
+            && get(/databases/$(database)/documents/reservations/$(resource.data.reservationId)).data.get('stripePaymentIntentId', '') is string
+            && get(/databases/$(database)/documents/reservations/$(resource.data.reservationId)).data.get('stripePaymentIntentId', '').matches('pi_[A-Za-z0-9_]+')));
 
       // Passcodes are generated and changed only by
       // trusted backend code using Firebase Admin SDK.

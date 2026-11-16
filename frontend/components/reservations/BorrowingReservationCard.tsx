@@ -1,4 +1,5 @@
 import ListingHistoryNotice from "@/components/reservations/ListingHistoryNotice";
+import ReservationPaymentHistory from "@/components/reservations/ReservationPaymentHistory";
 import ReservationReview from "@/components/reviews/ReservationReview";
 import { COLORS } from "@/constants/colors";
 import { useActivePasscode } from "@/hooks/useActivePasscode";
@@ -11,6 +12,7 @@ import {
   startSmartLockerReturn,
   updateReservationStatus,
 } from "@/services/reservation-service";
+import { describeDeposit, payForReservation } from "@/services/stripe-service";
 import type { Passcode } from "@/types/passcode";
 import type { Reservation } from "@/types/reservation";
 import { agreedDeposit, agreedRate } from "@/utils/reservation-pricing";
@@ -25,6 +27,7 @@ import {
   Text,
   View,
 } from "react-native";
+import LockerRecoveryActions from "./LockerRecoveryActions";
 
 type BorrowingReservationCardProps = {
   reservation: Reservation;
@@ -34,9 +37,15 @@ export default function BorrowingReservationCard({
   reservation,
 }: BorrowingReservationCardProps) {
   const { listing, loading, notice } = useReservationListing(reservation);
+  const [recoveryConnection, setRecoveryConnection] = useState(0);
+  const [confirmingPickup, setConfirmingPickup] = useState(false);
+  const [confirmingReturn, setConfirmingReturn] = useState(false);
+  const [returning, setReturning] = useState(false);
+  const [paying, setPaying] = useState(false);
 
   const borrowerPurpose =
-    reservation.pickupMethod === "smart_locker"
+    reservation.pickupMethod === "smart_locker" &&
+    reservation.paymentStatus === "paid"
       ? reservation.status === "ready_for_pickup"
         ? "borrower_pickup"
         : reservation.status === "ready_to_return"
@@ -48,13 +57,11 @@ export default function BorrowingReservationCard({
     passcode: activePasscode,
     loading: loadingPasscode,
     error: passcodeError,
-  } = useActivePasscode(reservation.reservationId, borrowerPurpose);
-
-  const [confirmingPickup, setConfirmingPickup] = useState(false);
-
-  const [returning, setReturning] = useState(false);
-
-  const [confirmingReturn, setConfirmingReturn] = useState(false);
+  } = useActivePasscode(
+    reservation.reservationId,
+    borrowerPurpose,
+    recoveryConnection,
+  );
 
   const {
     hasDispute,
@@ -62,24 +69,14 @@ export default function BorrowingReservationCard({
     error: disputeError,
   } = useReservationDispute(reservation.reservationId);
 
-  /*
-   * Condition log created by the borrower
-   * immediately before returning the item.
-   */
   const beforeReturnLog = useConditionLog(
     reservation.reservationId,
     "before_return",
   );
-
   const hasBeforeReturnLog = beforeReturnLog.conditionLog !== null;
 
-  /*
-   * Borrower confirms they removed the
-   * item from the Smart Locker.
-   */
   const handleConfirmPickup = async () => {
     setConfirmingPickup(true);
-
     try {
       await confirmBorrowerPickup(reservation.reservationId);
     } catch (cause) {
@@ -89,6 +86,27 @@ export default function BorrowingReservationCard({
       );
     } finally {
       setConfirmingPickup(false);
+    }
+  };
+
+  const handlePayment = async () => {
+    if (paying) return;
+    setPaying(true);
+    try {
+      const state = await payForReservation(reservation.reservationId);
+      if (state === "processing") {
+        Alert.alert(
+          "Payment being verified",
+          "Stripe confirmation is pending. Do not pay again; this reservation will update after verification.",
+        );
+      }
+    } catch (cause) {
+      Alert.alert(
+        "Payment unavailable",
+        cause instanceof Error ? cause.message : "Try again.",
+      );
+    } finally {
+      setPaying(false);
     }
   };
 
@@ -154,6 +172,19 @@ export default function BorrowingReservationCard({
 
   return (
     <View style={styles.card}>
+      <LockerRecoveryActions
+        reservation={reservation}
+        role="borrower"
+        missingCode={!loadingPasscode && !activePasscode}
+        onRecovered={() => setRecoveryConnection((value) => value + 1)}
+      />
+      {reservation.status === "cancelled" &&
+        reservation.cancellationReason === "borrower_pickup_expired" && (
+          <Text style={styles.passcodeUnavailable}>
+            The final pickup window was missed. Borrowing is cancelled; the
+            lender will retrieve the item.
+          </Text>
+        )}
       <View style={styles.topRow}>
         {listing?.imageUrls?.[0] ? (
           <Image
@@ -205,6 +236,46 @@ export default function BorrowingReservationCard({
         {agreedDeposit(reservation.depositSnapshot)}
       </Text>
 
+      {["approved", "ready_for_pickup"].includes(reservation.status) && (
+        <View style={styles.lockerSection}>
+          {reservation.paymentStatus === "paid" ? (
+            <Text style={styles.value}>
+              Rental fee and deposit paid (Stripe Sandbox)
+            </Text>
+          ) : (
+            <Pressable
+              style={[styles.actionButton, paying && styles.disabledButton]}
+              disabled={paying}
+              onPress={() => void handlePayment()}
+            >
+              <Text style={styles.actionButtonText}>
+                {paying
+                  ? "Opening Stripe…"
+                  : "Pay rental + deposit (test card)"}
+              </Text>
+            </Pressable>
+          )}
+          {!!describeDeposit(reservation.depositStatus) && (
+            <Text style={styles.value}>
+              {describeDeposit(reservation.depositStatus)}
+            </Text>
+          )}
+        </View>
+      )}
+
+      {reservation.status === "completed" &&
+        !!describeDeposit(reservation.depositStatus) && (
+          <Text style={styles.value}>
+            {describeDeposit(reservation.depositStatus)}
+          </Text>
+        )}
+
+      <ReservationPaymentHistory
+        key={reservation.reservationId}
+        reservationId={reservation.reservationId}
+        role="borrower"
+      />
+
       {showPickupLocker && (
         <View style={styles.lockerSection}>
           <View style={styles.divider} />
@@ -235,16 +306,24 @@ export default function BorrowingReservationCard({
             </>
           ) : (
             <Text style={styles.passcodeUnavailable}>
-              {passcodeError ?? "Pickup passcode is being prepared."}
+              {passcodeError ??
+                "Pickup access is unavailable or expired. Recover access to check the final pickup window."}
             </Text>
           )}
 
           <Pressable
             style={[
               styles.actionButton,
-              (!activePasscode || confirmingPickup) && styles.disabledButton,
+              (reservation.paymentStatus !== "paid" ||
+                !activePasscode ||
+                confirmingPickup) &&
+                styles.disabledButton,
             ]}
-            disabled={!activePasscode || confirmingPickup}
+            disabled={
+              reservation.paymentStatus !== "paid" ||
+              !activePasscode ||
+              confirmingPickup
+            }
             onPress={() => void handleConfirmPickup()}
           >
             {confirmingPickup ? (
@@ -332,7 +411,8 @@ export default function BorrowingReservationCard({
             </>
           ) : (
             <Text style={styles.passcodeUnavailable}>
-              {passcodeError ?? "Return passcode is being prepared."}
+              {passcodeError ??
+                "Return access is unavailable or expired. Recover access before confirming drop-off."}
             </Text>
           )}
 

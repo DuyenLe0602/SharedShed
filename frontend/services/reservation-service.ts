@@ -33,14 +33,30 @@ type LockerAssignmentResult = {
 export function lockerSetupErrorMessage(cause: unknown): string {
   const rawCode = typeof cause === "object" && cause !== null && "code" in cause ? cause.code : "";
   const code = typeof rawCode === "string" ? rawCode.replace(/^functions\//, "") : "";
+  const reason = (cause as { details?: { reason?: string } } | null)?.details?.reason;
+  const reasons: Record<string, string> = {
+    no_standard_locker: "No standard lockers are currently available. Standard items use Lockers 2–4. Your reservation is preserved; retry when one is available.",
+    no_large_locker: "The large locker (Locker 1) is currently unavailable. Your reservation is preserved; retry when it is available.",
+    fit_confirmation_required: "The lender must confirm this item’s locker size before a locker can be assigned.",
+    locker_configuration_required: "Compatible locker configuration needs checking. Your reservation is preserved; contact support.",
+    immutable_fit: "The locker size for this reservation cannot be changed. Contact support if it was recorded incorrectly.",
+    assignment_size_mismatch: "The assigned locker does not match this item’s recorded size. Have the existing handoff checked; it will not be moved automatically.",
+    legacy_deadline_review_required: "The original pickup deadline could not be verified. Contact support to recover access safely.",
+    legacy_workflow_review_required: "This older locker workflow needs a support review before it can continue.",
+    payment_required: "Stripe must confirm your rental fee and deposit before pickup. Complete payment and wait for confirmation before recovering your pickup code.",
+    access_expired: "Locker access has expired. Use access recovery before confirming the handoff.",
+    locker_maintenance: "Smart Locker access is temporarily unavailable during maintenance. Your reservation is preserved.",
+  };
+  if (["failed-precondition", "deadline-exceeded", "resource-exhausted", "unavailable"].includes(code)
+      && reason && typeof reasons[reason] === "string") return reasons[reason];
   switch (code) {
-    case "resource-exhausted": return "No Smart Lockers are currently available. Your reservation is approved. Retry setup when a locker becomes available.";
+    case "resource-exhausted": return "No Smart Lockers are currently available. Your reservation is preserved. Retry when a locker becomes available.";
     case "unauthenticated": return "Please sign in again before retrying locker setup.";
-    case "permission-denied": return "Only the lender can set up this reservation’s locker.";
+    case "permission-denied": return "Only the lender or borrower authorized for this step can perform this locker action.";
     case "not-found": return "This reservation could not be found. Refresh your reservations.";
     case "failed-precondition": return "Locker setup cannot continue in its current state. Refresh the reservation; if it persists, contact support to check the existing assignment.";
     case "deadline-exceeded": return "Locker access has expired or the request timed out. Refresh the reservation and retry setup.";
-    default: return "Smart Locker setup is temporarily unavailable. Your approval is saved. Please retry later.";
+    default: return "Smart Locker access is temporarily unavailable. Your reservation is preserved. Please retry later.";
   }
 }
 
@@ -130,6 +146,10 @@ export async function requestListingDates(
       throw new Error("This listing requires Smart Locker pickup.");
     }
 
+    if (pickupMethod === "smart_locker" && !["standard", "large"].includes(listing.lockerFit ?? "")) {
+      throw new Error(listing.lockerFit === "oversized" ? "This item is too large for Smart Locker pickup. Choose in-person pickup."
+        : "The owner must confirm this item’s locker size before Smart Locker pickup can be requested.");
+    }
     const ranges = listing.unavailableDateRanges ?? [];
 
     const hasOverlap = ranges.some((range) =>
@@ -173,6 +193,7 @@ export async function requestListingDates(
       status: "pending",
 
       pickupMethod,
+      ...(pickupMethod === "smart_locker" ? { lockerFitSnapshot: listing.lockerFit } : {}),
 
       lockerId: null,
 
@@ -539,13 +560,7 @@ export async function confirmLenderDropoff(
 
     return result.data;
   } catch (cause) {
-    if (cause instanceof Error) {
-      throw new Error(
-        `Could not confirm Smart Locker drop-off: ${cause.message}`,
-      );
-    }
-
-    throw new Error("Could not confirm Smart Locker drop-off.");
+    throw new Error(lockerSetupErrorMessage(cause));
   }
 }
 
@@ -572,7 +587,7 @@ type CompleteBorrowerReturnResult = {
 type CompleteLenderRetrievalResult = {
   success: boolean;
   lockerId: string;
-  status: "completed";
+  status: "completed" | "cancelled";
 };
 
 /*
@@ -613,13 +628,7 @@ export async function confirmBorrowerPickup(
 
     return result.data;
   } catch (cause) {
-    if (cause instanceof Error) {
-      throw new Error(
-        `Could not confirm Smart Locker pickup: ${cause.message}`,
-      );
-    }
-
-    throw new Error("Could not confirm Smart Locker pickup.");
+    throw new Error(lockerSetupErrorMessage(cause));
   }
 }
 
@@ -661,11 +670,7 @@ export async function startSmartLockerReturn(
 
     return result.data;
   } catch (cause) {
-    if (cause instanceof Error) {
-      throw new Error(`Could not start Smart Locker return: ${cause.message}`);
-    }
-
-    throw new Error("Could not start Smart Locker return.");
+    throw new Error(lockerSetupErrorMessage(cause));
   }
 }
 
@@ -708,13 +713,7 @@ export async function confirmBorrowerReturn(
 
     return result.data;
   } catch (cause) {
-    if (cause instanceof Error) {
-      throw new Error(
-        `Could not confirm Smart Locker return: ${cause.message}`,
-      );
-    }
-
-    throw new Error("Could not confirm Smart Locker return.");
+    throw new Error(lockerSetupErrorMessage(cause));
   }
 }
 
@@ -758,12 +757,16 @@ export async function confirmLenderRetrieval(
 
     return result.data;
   } catch (cause) {
-    if (cause instanceof Error) {
-      throw new Error(
-        `Could not confirm Smart Locker retrieval: ${cause.message}`,
-      );
-    }
-
-    throw new Error("Could not confirm Smart Locker retrieval.");
+    throw new Error(lockerSetupErrorMessage(cause));
   }
+}
+
+/** Recovery preserves the existing physical association and never re-approves. */
+export async function recoverSmartLockerAccess(reservationId: string, confirmedFit?: "standard" | "large") {
+  if (!auth.currentUser) throw new Error("Please sign in to recover locker access.");
+  try {
+    const call = httpsCallable<object, { success: boolean }>(getFunctions(), "recoverLockerAccess");
+    const result = (await call({ reservationId, ...(confirmedFit ? { confirmedFit } : {}) })).data;
+    if (result?.success !== true) throw new Error("Unconfirmed locker recovery.");
+  } catch (cause) { throw new Error(lockerSetupErrorMessage(cause)); }
 }
