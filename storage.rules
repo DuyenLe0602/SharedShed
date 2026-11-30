@@ -19,6 +19,59 @@ service firebase.storage {
       allow update: if false;
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
+    
+    // =========================================================
+    // DISPUTE EVIDENCE
+    // =========================================================
+
+    match /dispute-evidence/{reservationId}/{uid}/{fileName} {
+
+      // Only participants of the related reservation
+      // may view dispute evidence.
+      allow read: if request.auth != null
+        && firestore.exists(
+          /databases/(default)/documents/reservations/$(reservationId)
+        )
+        && request.auth.uid in [
+          firestore.get(
+            /databases/(default)/documents/reservations/$(reservationId)
+          ).data.ownerUid,
+          firestore.get(
+            /databases/(default)/documents/reservations/$(reservationId)
+          ).data.borrowerUid
+        ];
+
+      // Users can only upload their own evidence
+      // for reservations they participate in.
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && firestore.exists(
+          /databases/(default)/documents/reservations/$(reservationId)
+        )
+        && request.auth.uid in [
+          firestore.get(
+            /databases/(default)/documents/reservations/$(reservationId)
+          ).data.ownerUid,
+          firestore.get(
+            /databases/(default)/documents/reservations/$(reservationId)
+          ).data.borrowerUid
+        ]
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg'
+        && fileName.matches('^[a-zA-Z0-9_-]+[.]jpg$');
+
+      // Evidence cannot be overwritten.
+      allow update: if false;
+
+      // Allow cleanup of an upload only before
+      // its dispute document has been created.
+      allow delete: if request.auth != null
+        && request.auth.uid == uid
+        && !firestore.exists(
+          /databases/(default)/documents/disputes/$(reservationId)
+        );
+    }
+
     match /listings/{uid}/{listingId}/{fileName} {
       allow read: if request.auth != null;
       // Published photos are immutable, including photos retained for history.
