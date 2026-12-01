@@ -1,8 +1,9 @@
-# Size-aware Smart Locker lifecycle (local implementation)
+# Size-aware Smart Locker lifecycle
 
-This implementation is not deployed. No production records have been migrated or
-reset. Listing Management, image retention, agreed transaction terms, reviews, and
-ratings retain their existing behavior.
+This guide describes the implementation in the repository. It does not establish
+which Functions, rules, or inventory configuration are currently deployed.
+Listing Management, image retention, agreed transaction terms, reviews, and
+ratings are described separately in the feature guides.
 
 ## Eligibility and inventory
 
@@ -41,8 +42,13 @@ any known fit to match. Inconsistencies never trigger automatic reassignment.
 The six existing callable names and response fields are retained. They now share
 `locker-lifecycle.ts` transactions, plus `recoverLockerAccess` for explicit recovery
 and owner fit confirmation. All require Firebase Auth, role authorization, and the
-correct reservation stage. Physical handoffs still require explicit authorized app
-confirmation; there is no Raspberry Pi unlock endpoint in this change.
+correct reservation stage. Physical handoffs require explicit authorized app
+confirmation. The Raspberry Pi validates passcodes directly against Firestore and
+controls relays locally; these callables do not remotely actuate the locks.
+
+The reservation UI requires a lender before-handoff condition report before
+showing the initial drop-off controls, and a borrower before-return report before
+starting the return. See [condition logs and disputes](condition-logs-and-disputes.md).
 
 `lockerConfiguration/current` is backend-only. Missing, disabled, or non-v2
 configuration blocks locker mutations; the scheduler no-ops. Activation requires
@@ -133,12 +139,26 @@ Firestore/Storage. The callable suite additionally compiles to an isolated tempo
 source directory and starts local Auth/Functions/Firestore/Storage, exercising real
 HTTP authentication, concurrency, errors, and the complete four-handoff flow.
 The integration suite uses `demo-sharedshed-deferred`; the callable/publishing suite
-uses `demo-sharedshed-local`, never the production project. See
+uses the project in `frontend/lib/firebase-emulator-config.json` (currently
+`demo-sharedshed-terms`), never the production project. See
 [local emulator instructions](local-firebase-emulators.md) for browser and Expo Go testing.
 The isolated build
-does not overwrite the four pre-existing generated files under `functions/lib`.
+does not overwrite repository-generated files under `functions/lib`.
 Run ordinary `npm run build` only when intentionally refreshing repository artifacts;
 Firebase's existing predeploy build remains unchanged.
 
-Raspberry Pi authentication, keypad validation, sensors, relay acknowledgements,
-rate limiting, and repair of incomplete evidence modules remain separate work.
+## Raspberry Pi integration
+
+`hardware/main.py` connects keypad entry, Firebase passcode verification, timed
+relay control, camera capture, and queued evidence uploads. Verification checks
+the passcode, reservation, locker, assigned participant, stage, validity window,
+and unlock-attempt limits. It does not consume the code or confirm the handoff.
+
+The verifier supports the four normal stages. Its lender-retrieval check expects
+`ready_for_retrieval`; it does not currently accept the backend's cancelled-pickup
+retrieval state. That recovery path needs separate hardware verification and
+alignment before assuming a recovery code can physically open the locker.
+
+Physical unlocking requires `--enable-unlock`; relay testing is a separate mode.
+There is no door-sensor confirmation in this controller. See
+[Raspberry Pi setup](hardware-setup.md) for configuration and operating details.

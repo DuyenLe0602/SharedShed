@@ -1,116 +1,110 @@
 # Test SharedShed with local Firebase emulators
 
-Production is still the default. These commands explicitly select an isolated
-`demo-sharedshed-local` Firebase app and connect Auth, Firestore, Storage and
-Functions to local emulators. Nothing is deployed. No production data is copied.
+The local stack runs Auth, Firestore, Storage, and Functions in the isolated
+`demo-sharedshed-terms` project. Nothing is deployed and no hosted data is copied.
+The name remains in the shared emulator configuration; the stack runs the full
+application, not only Terms.
 
 ## Prerequisites
 
-- VS Code terminals in this repository; existing frontend/functions dependencies installed.
-- Java 21+ and Firebase CLI (already available in the development environment).
-- Node.js 22 for the Functions emulator. The `npm exec` command below runs the
-  launcher under Node 22 without changing repository dependencies.
-- An Expo Go version compatible with the repository's installed Expo SDK. This
-  change does not upgrade or downgrade Expo or native dependencies.
+- Node.js 22 (22.13 or later within that major version), npm, Java 21+, and Firebase CLI.
+- Locked dependencies installed in both `frontend/` and `functions/`.
+- An Expo Go installation compatible with SDK 58 for phone testing.
 
-Stop old emulator/Metro sessions before starting these commands. All local services
-must be available; the launcher and app refuse readiness if any required service
-is missing. They never fall back to production. Invalid mode/host configuration or
-an in-place Firebase environment switch requires correction and a full app reload.
-
-## Browser only, on your Mac
-
-Terminal 1:
+From the repository root:
 
 ```sh
-cd /Users/sileanaguardado/Desktop/SharedShed/frontend
-npm exec --yes --package=node@22 -- npm run emulators
+npm ci --prefix frontend
+npm ci --prefix functions
 ```
 
-Wait for `LOCAL FIXTURES READY — demo-sharedshed-local`.
+The launchers were developed for macOS. They stage a temporary Functions build,
+create a directory symlink, and spawn Firebase/Expo executables. Windows launcher
+compatibility has not been verified in this documentation update; command lookup
+and symlink permissions may need attention. Personal machine paths are not required.
 
-Terminal 2:
+## Browser only
+
+Open two terminals at the repository root. Terminal 1:
 
 ```sh
-cd /Users/sileanaguardado/Desktop/SharedShed/frontend
+cd frontend
+npm run emulators
+```
+
+Wait for `LOCAL FIXTURES READY — demo-sharedshed-terms`. Terminal 2:
+
+```sh
+cd frontend
 npm run start:emulator -- --web
 ```
 
-Use the Expo web URL printed in terminal 2. The Emulator UI is
-http://127.0.0.1:4000. Do not run ordinary `npm start` for this test: that keeps the
-production default unless explicit environment variables were supplied externally.
-If Metro port 8081 is already occupied, accept another port or add `--port 8083`
-to the Expo command. Use the new emulator-mode server's URL/QR code.
+Use the Expo URL printed in terminal 2. The Emulator UI is
+http://127.0.0.1:14000. The emulator launcher refuses occupied ports. Stop your
+previous local session before starting another; do not stop unrelated processes.
 
-## Browser and Expo Go on your iPhone
+## Browser and Expo Go on a phone
 
-Use the same trusted Wi-Fi on both devices. Find the Mac's Wi-Fi IPv4 address in
-System Settings → Wi-Fi → Details → TCP/IP. `ipconfig getifaddr en0` is a convenient
-terminal alternative when Wi-Fi uses `en0`.
+Use the same trusted Wi-Fi for the computer and phone. Find the computer's LAN
+IPv4 address (`ipconfig` on Windows; Wi-Fi network settings on macOS).
+Replace `192.168.1.42` below with that address.
 
-Replace `192.168.1.42` below with that address in BOTH terminals. Do not use
-`localhost`, `127.0.0.1`, `0.0.0.0`, a URL, or a port as the iPhone's host.
-
-Terminal 1:
+Terminal 1, from the repository root:
 
 ```sh
-cd /Users/sileanaguardado/Desktop/SharedShed/frontend
-npm exec --yes --package=node@22 -- npm run emulators -- --lan --host 192.168.1.42
+cd frontend
+npm run setup:emulator -- --host 192.168.1.42
+npm run emulators -- --lan --host 192.168.1.42
 ```
 
-Wait for `LOCAL FIXTURES READY`. Terminal 2:
+Setup writes `EXPO_PUBLIC_FIREBASE_MODE=emulator` and the selected host into
+ignored `frontend/.env.local`, preserving unrelated settings. Rerun setup if
+the computer's address changes. Some script messages still refer to a Mac;
+the host must be an IPv4 address assigned to the computer running the emulators.
+
+After fixtures are ready, terminal 2:
 
 ```sh
-cd /Users/sileanaguardado/Desktop/SharedShed/frontend
-npm run start:emulator -- --emulator-host 192.168.1.42 --lan
+cd frontend
+npm run start:emulator -- --lan --port 18081 --emulator-host 192.168.1.42
 ```
 
-Scan the QR code with the iPhone and open Expo Go. Press `w` in terminal 2 to open
-the web app too. For web-only startup on this LAN setup, add `--web`.
+Fully close the previous Expo Go session and scan the new QR code. Allow local
+network access if prompted. Do not use `localhost` as the phone's emulator host:
+that points to the phone itself.
 
-Allow Expo Go local-network access on the iPhone and incoming local connections
-for Node/Java on the Mac if prompted. Guest Wi-Fi isolation/VPN routing can prevent
-reachability. A Metro tunnel does not tunnel Firebase emulator ports. The iPhone
-must reach the Mac directly. The Emulator UI stays Mac-only at localhost:4000.
-LAN mode exposes only the test services on your LAN; do not port-forward them.
+A Metro tunnel does not tunnel Firebase ports. The phone must reach the computer
+directly; guest Wi-Fi isolation, VPN routing, or firewall settings can prevent this.
+The readiness hub can be checked at `http://192.168.1.42:14400/emulators`.
+The Emulator UI remains local to the computer.
 
-## Confirm the environment before testing
+## Confirm the environment
 
-The app must display a persistent yellow banner:
+The app must show the yellow banner:
 
-`LOCAL EMULATORS · demo-sharedshed-local · <selected host>`
+`LOCAL EMULATORS · demo-sharedshed-terms · <selected host>`
 
-The console must log `[Firebase] LOCAL EMULATORS: demo-sharedshed-local`.
-If any service is missing, the app displays a connection error and blocks the
-profile/auth/application screens until the connection is restored. A later outage
-is detected by periodic checks; SDKs remain attached to the emulators throughout.
-Firestore may queue local offline work, but nothing is redirected to production.
+The console must log `[Firebase] LOCAL EMULATORS: demo-sharedshed-terms`.
+Missing services block readiness; the app does not fall back to the hosted project.
 
-Browser DevTools network requests should use the selected local host:
+Ports are defined in `frontend/lib/firebase-emulator-config.json`:
 
 | Service | Port |
 | --- | --- |
-| Auth | 9098 |
-| Firestore | 8187 |
-| Storage | 9299 |
-| Functions | 5003 |
-| Readiness hub | 4400 |
-| Emulator UI, Mac only | 4000 |
+| Auth | 18098 |
+| Firestore | 18187 |
+| Storage | 19299 |
+| Functions | 15003 |
+| Readiness hub | 14400 |
+| Emulator UI | 14000 |
+| Eventarc | 19300 |
+| Tasks | 19499 |
+| Logging | 14500 |
+| Firestore WebSocket | 19150 |
 
-Firestore/Functions request paths use `demo-sharedshed-local`; uploaded image URLs
-use the local host and `demo-sharedshed-local.appspot.com` bucket. New test records
-appear in the Emulator UI, not the production console. Do not use real accounts.
-
-Readiness checks intentionally send unauthenticated probes that must receive
-HTTP 403 (Firestore and Storage) and HTTP 401 (Functions). These specific probe
-requests can appear as errors in DevTools/emulator logs. They do not publish
-listings or change reservations. A permission error on an authenticated listing
-write is a separate failure and should still be investigated.
-
-The configuration is selected by the child Expo process using:
-`EXPO_PUBLIC_FIREBASE_MODE=emulator` and
-`EXPO_PUBLIC_FIREBASE_EMULATOR_HOST=<host>`. No `.env` file is created or modified.
-Production Auth sessions and emulator Auth sessions use different API keys/projects.
+Unauthenticated readiness probes intentionally receive HTTP 403 from Firestore
+and Storage and HTTP 401 from Functions. Those probe errors are expected;
+authenticated application permission errors still need investigation.
 
 ## Fixtures and manual walkthrough
 
@@ -119,56 +113,60 @@ Production Auth sessions and emulator Auth sessions use different API keys/proje
 | Lender | lender@sharedshed.test | SharedShedLocal123! |
 | Borrower | borrower@sharedshed.test | SharedShedLocal123! |
 
-These are synthetic emulator-only accounts with completed profiles and reserved
-usernames. Fixtures include a standard drill, large ladder, oversized bench,
-local example photos, the enabled local v2 workflow gate and four lockers:
-`locker_1` large; `locker_2`–`locker_4` standard. Sizes remain preliminary.
+These are synthetic local accounts. Fixtures include standard, large, and
+oversized listings, example photos, an enabled v2 workflow gate, and four lockers:
+`locker_1` large; `locker_2`–`locker_4` standard.
 
-1. Sign in as lender and publish a listing with a photo and explicit locker fit.
-   Confirm the new document and `lockerFit` in the Emulator UI.
-2. Edit its details/photo and confirm persistence. Old photos remain retained.
-3. Use a separate browser profile/incognito session or the iPhone as borrower.
-   Browser tabs in the same profile share Firebase Auth sessions.
-4. Request a standard item, then approve as lender. It must use Locker 2, 3 or 4
-   and show immediate lender drop-off access. Large items use Locker 1 only.
-5. Confirm lender drop-off, borrower pickup, borrower return and lender retrieval.
-   Verify the corresponding access/states. Oversized items offer in-person only.
-6. Exercise unavailable-capacity and retry behavior using additional local requests.
+1. Sign in as lender and accept current Terms if required. Publish a listing with
+   photos and explicit locker fit.
+2. Use a separate browser profile/incognito session or phone as borrower.
+   Tabs in one browser profile share authentication.
+3. Request dates and approve as lender. Standard items use Locker 2, 3, or 4;
+   large items use Locker 1. Oversized items use in-person pickup.
+4. Save the lender's before-handoff condition report. Complete the lender
+   drop-off, borrower pickup, borrower before-return report, return drop-off,
+   and lender retrieval confirmations.
+5. Check unavailable capacity, expired/missing access recovery, and photo upload.
+6. Follow the [condition log/dispute checklist](condition-logs-and-disputes.md)
+   and [Terms checklist](terms-expo-go-testing.md) for those features.
 
-The seeder only creates missing fixture records. It does not overwrite existing
-local reservations or occupied/reserved lockers. Emulator data is ephemeral: stopping
-and restarting this launcher starts fresh local data. This never resets the existing
-production lockers. The launcher compiles Functions and snapshots current rules into
-an OS temporary directory, leaving tracked/generated `functions/lib` files intact.
-Restart the emulator launcher after changing Functions or rules. No automatic
-production migration, data import/export, or cleanup is performed.
+Emulators simulate the backend, not the physical locker. App confirmations during
+local tests do not establish that the Pi or locks work.
 
-Scheduled Cloud Scheduler delivery is not simulated by the emulator. Expiry,
-renewal and cancellation policy are exercised by automated tests with controlled
-clocks; ordinary manual handoffs and callables are available in the running stack.
+## Local data and source changes
+
+The launcher exports data on clean Ctrl+C to
+`frontend/.cache/local-firebase-data/demo-sharedshed-terms` and imports that
+export next time. Wait for export completion. An abrupt termination may lose
+changes since the last export.
+
+The seeder preserves existing local accounts, acceptance, reservations, and locker
+assignments. Restarting is not a database reset. No hosted data is modified.
+
+Functions compile into an OS temporary directory, and current rules are copied
+there. Restart the emulator launcher after changing Functions or rules.
+Cloud Scheduler delivery is not simulated; expiry tests use controlled clocks.
 
 ## Automated verification
 
-Run these sequentially, with manual emulator sessions stopped first:
+From `frontend/`, with manual emulator sessions stopped:
 
 ```sh
-cd /Users/sileanaguardado/Desktop/SharedShed/frontend
 npm test
 npx tsc --noEmit
 npm run lint
-npm exec --yes --package=node@22 -- npm run test:callables
-npm exec --yes --package=node@22 -- npm run test:integration
+npm run test:callables
+npm run test:integration
+npm run test:terms:rules
 ```
 
-`test:callables` uses the actual app Firebase initialization, real local Auth tokens,
-the complete `createListing` service including photo upload and `lockerFit`, photo
-editing via `manageListing`, and reservation approval/compatible assignment/code
-creation. It also retains the full callable HTTP lifecycle test. Builds are isolated
-in temporary directories. Tests do not depend on manually seeded production data.
+The callable runner uses the shared configured demo project. The separate
+integration suite uses `demo-sharedshed-deferred`; the Terms runner uses its
+own isolated test configuration. Do not change these to the hosted project.
 
-`test:integration` retains the previous separate demo-project rules/lifecycle suites.
-Unit tests cover default production selection, invalid/mixed configuration, all four
-SDK bindings, native host selection, readiness failures and stale environment guards.
+The historical results below describe the October implementation, including its
+old project name and environment. They are retained unchanged and are not results
+for the current merged checkout.
 
 ### Verification completed locally — 2026-10-25
 
@@ -212,16 +210,29 @@ fixture helpers; emulator/Expo launchers and package scripts; publishing/environ
 regressions and the existing callable test project's configuration. The lifecycle
 documentation links here. No production deployment configuration was changed.
 
-## Return to normal production-default development
+## Return to hosted-project development
 
-Stop Expo and the emulators with Ctrl+C. Close the emulator web page / reload Expo
-Go fully. If you manually set environment variables in your shell, clear them:
+Stop Expo and the emulators. If setup was used, remove the two
+`EXPO_PUBLIC_FIREBASE_MODE` and `EXPO_PUBLIC_FIREBASE_EMULATOR_HOST` entries
+from `frontend/.env.local`, preserving unrelated settings. Also remove any
+overrides in other local environment files.
+
+If those variables were set in your terminal, clear them too.
+
+PowerShell:
+
+```powershell
+Remove-Item Env:EXPO_PUBLIC_FIREBASE_MODE -ErrorAction SilentlyContinue
+Remove-Item Env:EXPO_PUBLIC_FIREBASE_EMULATOR_HOST -ErrorAction SilentlyContinue
+```
+
+macOS/Linux shell:
 
 ```sh
 unset EXPO_PUBLIC_FIREBASE_MODE EXPO_PUBLIC_FIREBASE_EMULATOR_HOST
-npm start -- --clear
 ```
 
-Ordinary production mode has no emulator banner. The emulator launcher itself does
-not change the parent shell environment, Git state, billing, IAM, deployed rules or
-Functions. Do not use production to test the undeployed Smart Locker schema.
+From `frontend/`, restart with `npm start -- --clear` and fully reload the app.
+With no overrides, the app selects `sharedshed-a21bd` and has no emulator banner.
+Actions then use the hosted environment; local tests do not verify its deployed
+rules, Functions, configuration, or data.

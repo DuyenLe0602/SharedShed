@@ -93,8 +93,6 @@ readiness findings, deployment commands, prerequisites, and rollback procedure.
 
 The reviewed rules and `manageListing` were deployed with approval on 2026-10-23.
 The user subsequently confirmed Listing Management works as intended in Expo Go.
-See the [deployment report](listing-management-deployment-report-2026-10-23.md)
-for released versions, verification evidence, and the user testing follow-up.
 
 For future approved rollouts, deploy **only** `manageListing` and the reviewed
 Firestore/Storage rules. Deploy the rules before enabling the callable: successful owner mutations mark

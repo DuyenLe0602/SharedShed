@@ -1,95 +1,107 @@
-## Current Workflow
+# SharedShed
 
-1. The lender lists an item.
+SharedShed is a senior design prototype for sharing items through in-person
+exchanges or Smart Lockers. The application includes listings, reservations,
+messaging, notifications, reviews, condition reports, and administrator dispute
+review. Rental rates and deposit amounts are recorded; this version does not
+collect payments or process refunds.
 
-2. The borrower selects the item from the Browse tab and submits a request for specific dates.
+## Current workflow
 
-3. The lender reviews the request in the Reservations tab under the Lending section and approves or declines it.
+1. The lender publishes an item with photos, availability, pricing, and locker fit.
+2. The borrower requests dates and a pickup method.
+3. The lender approves or declines the request. Approval reserves the dates;
+   Smart Locker assignment can be retried if access setup cannot finish.
+4. Before handoff, the lender saves a condition report with photos.
+   For in-person exchanges, the lender confirms **Lend Out**.
+   For Smart Lockers, the lender uses the drop-off code and confirms deposit;
+   the borrower then uses a separate pickup code and confirms collection.
+5. Before return, the borrower saves a condition report and selects **Ready to
+   Return**. Smart Locker returns receive a return assignment and code; the
+   borrower confirms drop-off and the lender confirms retrieval. For in-person
+   returns, the lender confirms receipt.
+6. Participants can submit eligible disputes for administrator review and leave
+   reviews after completed reservations.
 
-4. When the lender hands the item over to the borrower, the lender presses **Lend Out** in the Lending section.
-
-5. When the borrower is finished with the item, the borrower presses **Ready to Return** in the Borrowing section.
-
-6. After the lender receives the returned item, the lender presses **Confirm Return** in the Lending section.
-
-Steps 4 and 6 represent the Item Condition "check out/check in" where the users take pictures of the items for record purposes and disputes that will be implemented in the future. 
+Unlocking a locker does not complete a handoff in the app. Users must make the
+corresponding confirmation. See the [locker lifecycle](docs/smart-locker-lifecycle.md)
+and [condition logs and disputes](docs/condition-logs-and-disputes.md).
 
 ## Repository structure
 
-- `frontend/` — Expo application and Firebase client integration
-- `locker/` — Raspberry Pi and smart-locker software
-- `docs/` — architecture, database references, and project documentation
+- `frontend/` — Expo application, Firebase client services, and frontend tests
+- `functions/` — Firebase Cloud Functions and backend build configuration
+- `hardware/` — Raspberry Pi controller, device drivers, and evidence handling
+- `docs/` — setup, feature guides, and historical technical reports
+- `firestore.rules`, `storage.rules` — Firebase access rules
+- `firebase.json` — deployment configuration
 
-## Running the frontend
+## Development setup
+
+Use Node.js 22 (22.13 or later within that major version) and npm. The frontend
+uses Expo SDK 58; the Functions runtime is Node 22. Install both sets of locked
+dependencies from the repository root:
+
+```sh
+npm ci --prefix frontend
+npm ci --prefix functions
 ```
+
+To start the frontend:
+
+```sh
 cd frontend
-npm install
-npx expo start
+npm start
 ```
 
-This prevents developers from running `npm install` in the wrong directory.
+Open the web URL or scan the QR code with an Expo Go installation compatible with
+SDK 58. If Metro cannot reach the phone, `npx expo start --tunnel --clear` is an
+alternative for the app bundle. It does not tunnel Firebase emulator traffic.
 
-If there is an issue with the Expo Go app timing out on your phone after scanning the QR code try the following instead:
+With no environment overrides, the app connects to `sharedshed-a21bd`.
+For isolated local testing, use the [Firebase emulator guide](docs/local-firebase-emulators.md).
+The emulator setup command writes ignored local environment settings, so check
+those settings before switching back to the hosted project.
 
-```
-cd frontend
-npx expo start --tunnel --clear
-```
+Firebase account access, deployed rules/functions, and Pi credentials are separate
+from the repository. A checkout does not provision them. Current deployment state
+must be checked in the project's Firebase environment.
 
----
+## Backend and hardware
 
+Build the Functions source from the repository root:
 
-
-
-
-## EXPO BOILERPLATE
-# Welcome to your Expo app 👋
-
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
-
-## Get started
-
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```sh
+npm run build --prefix functions
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Build before using generated Functions output. The existing Functions
+`npm run deploy` script deploys only `manageListing`; it is not a complete
+backend deployment command. See the short [deployment guide](docs/deployment.md).
+Historical reports are indexed in [docs/README.md](docs/README.md).
 
-## Learn more
+See [Raspberry Pi setup](docs/hardware-setup.md) for hardware dependencies,
+credentials, wiring configuration, and startup options.
 
-To learn more about developing your project with Expo, look at the following resources:
+## Verification
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+From `frontend/`:
 
-## Join the community
+```sh
+npm test
+npx tsc --noEmit
+npm run lint
+```
 
-Join our community of developers creating universal apps.
+Emulator-based checks and their prerequisites are documented in the
+[local test guide](docs/local-firebase-emulators.md). These commands do not establish
+that physical hardware or the deployed Firebase environment works correctly.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Historical and experimental branches
+
+Use `main` for the delivered project. These branches are retained for future
+development and are not necessarily compatible with current `main`:
+
+- [`feature/geolocation`](https://github.com/DuyenLe0602/SharedShed/tree/feature/geolocation) — Device-location and distance features; integration with current `main` remains pending.
+- [`integration/condition-logs-deposits`](https://github.com/DuyenLe0602/SharedShed/tree/integration/condition-logs-deposits) — Experimental Stripe rental/deposit processing combined with condition logs. The team reported problems during hosted Firestore testing; further investigation is needed.
+- [`hardware-main-integration`](https://github.com/DuyenLe0602/SharedShed/tree/hardware-main-integration) — Earlier Raspberry Pi integration retained for reference. Use the newer hardware implementation in `main` as the starting point.

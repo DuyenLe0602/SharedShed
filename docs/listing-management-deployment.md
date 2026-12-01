@@ -1,9 +1,7 @@
 # Listing management deployment runbook
 
 Prepared on `fix/timesequence`, based on `1cc7a57` and its parent `7fa2114`.
-The approved controlled deployment completed on 2026-10-23. See the
-[deployment report](listing-management-deployment-report-2026-10-23.md) for the
-released versions, verification, and user-reported Expo Go validation. Further
+The approved controlled deployment completed on 2026-10-23. Further
 deployments or rollback require approval.
 Existing production documents and Storage objects were not modified during
 deployment verification. No push, merge, or commit was performed during deployment.
